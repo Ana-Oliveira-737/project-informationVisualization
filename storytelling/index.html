@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scrollytelling</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;800&display=swap"
+    rel="stylesheet" />
+
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/intro.css" />
+  <link rel="stylesheet" href="css/cableEnergy.css" />
+  <link rel="stylesheet" href="css/popup.css" />
+  <link rel="stylesheet" href="css/chart.css" />
+
+  <link rel="preload" as="image" href="image/background2.webp" />
+</head>
+
+<body class="intro-on">
+  <section id="intro-hero" class="intro-hero visible" aria-label="Introdução">
+    <div class="intro-center">
+      <h1 class="intro-title">Pontos Críticos e Falhas de Energia</h1>
+      <p class="intro-subtitle">Onde se concentram as interrupções entre alta, média e baixa tensão e qual o seu impacto</p>
+    </div>
+
+    <div class="scroll-cue" aria-hidden="true">
+      <span class="scroll-cue-text">Faça scroll para explorar</span>
+      <svg class="scroll-arrow" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
+        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="12" y1="4" x2="12" y2="19" />
+        <polyline points="6 13 12 19 18 13" />
+      </svg>
+    </div>
+  </section>
+
+  <main id="scroll-track">
+    <div id="stage">
+      <img id="bg" src="image/background2.webp" alt="" decoding="async" />
+      <svg id="scene" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice"
+        aria-label="Percurso da energia elétrica">
+
+        <path id="cable-base" />
+        <path id="cable-energy" />
+
+        <g id="layer-branches"></g>
+        <g id="layer-poles"></g>
+        <g id="fault-marker" class="fault-hidden">
+          <path class="fault-line" />
+          <path class="fault-line" />
+          <path class="fault-line" />
+          <circle id="fault-ring" r="24" />
+          <circle id="fault-core" r="9" />
+        </g>
+      </svg>
+
+      <aside id="popup-alta" class="popup-card popup-right">
+        <div class="popup-header">
+          <img src="image/highVoltage.svg" alt="Ícone Alta Tensão" class="popup-icon">
+          <h2>Alta Tensão</h2>
+        </div>
+        <p>A energia é transportada por grandes infraestruturas de longa distância até às zonas de distribuição.</p>
+      </aside>
+
+      <aside id="popup-media" class="popup-card popup-left">
+        <div class="popup-header">
+          <img src="image/mediumVoltage.svg" alt="Ícone Média Tensão" class="popup-icon" />
+          <h2>Média Tensão</h2>
+        </div>
+        <p>A rede ramifica-se para abastecer áreas industriais e aproximar a energia dos pontos de consumo local.</p>
+      </aside>
+
+      <aside id="popup-baixa" class="popup-card popup-right">
+        <div class="popup-header">
+          <img src="image/lowVoltage.svg" alt="Ícone Baixa Tensão" class="popup-icon" />
+          <h2>Baixa Tensão</h2>
+        </div>
+        <p>Última etapa da rede, levando eletricidade diretamente às ruas e casas.</p>
+      </aside>
+
+      <aside id="popup-avaria" class="popup-card popup-fault">
+        <div class="popup-header">
+          <h2>Interrupção de energia</h2>
+        </div>
+
+        <p>Uma falha num poste impede a energia de avançar e exige intervenção técnica.</p>
+      </aside>
+    </div>
+  </main>
+
+  <aside id="popup-grafico" class="chart-card">
+    <h2 class="chart-title">Interrupções Totais por Ano:</h2>
+    <div id="bar-chart" class="bar-chart" role="img" aria-label="Gráfico de barras com o total de interrupções por ano">
+    </div>
+    <a class="data-explore-button" href="dados.html" target="_blank" rel="noopener noreferrer"> Explorar os dados</a>
+  </aside>
+
+  <script src="js/cableEnergy.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/storytelling.js"></script>
+  <script src="js/scroll.js"></script>
+  <script src="js/script.js"></script>
+  <script src="js/chart.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,132 @@
+.chart-card {
+    position: fixed;
+    left: 50%;
+    bottom: 4vh;
+    width: min(700px, 90vw);
+    padding: 28px 44px 18px;
+    background: #fff;
+    border: 3px solid var(--interface-color);
+    border-radius: 36px;
+    z-index: 10;
+    opacity: 0;
+    transform: translate(-50%, 24px);
+    pointer-events: none;
+    transition: opacity 0.4s ease, transform 0.5s ease;
+}
+
+.chart-card.active {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    pointer-events: auto;
+}
+
+.chart-title {
+    font-size: 1rem;
+    font-weight: 700;
+    margin-bottom: 8px;
+}
+
+.bar-chart {
+    display: flex;
+    align-items: flex-end;
+    height: min(26vh, 240px); 
+    padding-bottom: 34px;
+    margin-top: 10px;
+}
+
+.bar-col {
+    flex: 1;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    position: relative;
+}
+
+.bar {
+    width: 20px;
+    height: 0;
+    background: var(--energy-yellow);
+    border-radius: 2px 2px 0 0;
+    transition: height 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.bar-value {
+    display: none;
+}
+
+.bar-label {
+    position: absolute;
+    bottom: -30px;
+    font-size: 1rem;
+    color: #374151;
+}
+
+.bar-col.bold .bar-label {
+    font-weight: 800;
+    color: var(--ink-color);
+}
+
+.bar-col.dim .bar-label {
+    color: #9ca3af;
+}
+
+.chart-source {
+    margin-top: 6px;
+    font-size: 0.8rem;
+    color: #9ca3af;
+}
+
+.data-explore-button {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: min(180px, 85vw);
+    margin: 12px auto 0;
+    padding: 12px 18px;
+    border-radius: 999px;
+    background: var(--interface-color);
+    color: #fff;
+    font-weight: 700;
+    font-size: 1rem;
+    text-align: center;
+    text-decoration: none;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(14px);
+    transition: opacity 0.9s ease, transform 0.9s ease, visibility 0s linear 0.9s;
+}
+
+.data-explore-button:hover {
+    filter: brightness(0.94);
+}
+
+.data-explore-button:focus-visible {
+    outline: 3px solid var(--ink-color);
+    outline-offset: 3px;
+}
+
+body.show-data-button .data-explore-button {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0);
+    transition-delay: 0s;
+}
+
+@media (max-width: 768px) {
+    .chart-card {
+        padding: 18px 16px 12px;
+        border-radius: 24px;
+    }
+
+    .bar {
+        width: 12px;
+    }
+
+    .bar-label {
+        font-size: 0.7rem;
+    }
+}

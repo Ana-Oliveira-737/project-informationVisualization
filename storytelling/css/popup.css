@@ -1,0 +1,91 @@
+.popup-card {
+    position: fixed;
+    top: 50%;
+    transform: translateY(-50%) scale(0.96);
+    width: min(360px, 88vw);
+    padding: 20px 22px;
+    background: var(--card-bg);
+    border: 2px solid var(--interface-color);
+    border-radius: 10px;
+    box-shadow: 0 10px 24px rgba(17, 24, 39, 0.1);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.35s ease, transform 0.35s ease;
+    z-index: 10;
+}
+
+.popup-card.active {
+    opacity: 1;
+    transform: translateY(-50%) scale(1);
+    pointer-events: auto;
+}
+
+.popup-right {
+    right: 6vw;
+}
+
+.popup-left {
+    left: 6vw;
+}
+
+.popup-fault {
+    right: 6dvh;
+    border-color: var(--interface-color);
+    transition: opacity 0.35s ease, transform 0.35s ease, top 0.5s ease;
+}
+
+body.show-chart .popup-fault {
+    top: 30%;
+}
+
+.popup-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+}
+
+.popup-icon {
+    width: 28px;
+    height: 36px;
+    object-fit: contain;
+}
+
+.popup-card h2 {
+    font-size: 1.25rem;
+    font-weight: 700;
+    margin-bottom: 0;
+    color: var(--ink-color);
+}
+
+.popup-card p {
+    font-size: 1rem;
+    line-height: 1.5;
+    color: #374151;
+}
+
+@media (max-width: 768px) {
+
+    .popup-right,
+    .popup-left,
+    .popup-fault {
+        left: 50%;
+        right: auto;
+        top: auto;
+        bottom: 24px;
+        transform: translateX(-50%) translateY(10px);
+    }
+
+    .popup-card {
+        padding: 16px 18px;
+    }
+
+    .popup-card.active {
+        transform: translateX(-50%) translateY(0);
+    }
+
+    body.show-chart .popup-fault {
+        opacity: 0;
+        pointer-events: none;
+    }
+}

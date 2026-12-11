@@ -11,61 +11,54 @@
 </head>
 
 <body>
-  <header class="title">
-    <h2>Explora as interrupções em <span id="place" aria-live="polite">Portugal</span></h2>
-    <p class="map-caption" id="mapCaption"></p>
-  </header>
 
   <div class="info-anchor">
-    <aside class="panel info-panel" id="info" aria-live="polite" hidden>
+    <aside class="panel info" id="info" aria-live="polite">
       <h3></h3>
-      <div class="info-body"></div>
+      <div class="body"></div>
     </aside>
   </div>
 
   <aside class="side-panel">
     <div class="panel">
-      <h3 class="panel-title" id="voltageTitle">Tipo de tensão</h3>
-      <p class="panel-legend">Número em cada poste correspondente ao número de interrupções por cliente</p>
+      <h3 class="title" id="voltageTitle">Tipo de tensão</h3>
+      <p class="legend" id="poleLegend">Número em cada poste correspondente ao número de interrupções por cliente</p>
       <ul class="options" id="voltageType" role="listbox" aria-labelledby="voltageTitle"></ul>
     </div>
     <div class="panel">
-      <!-- Só um tema pinta o mapa de cada vez: "Ver no mapa" na duração ou nas causas -->
-      <div class="panel-header">
-        <h3 class="panel-title" id="durationTitle">Duração das interrupções</h3>
+      <div class="header">
+        <h3 class="title" id="durationTitle">Duração das interrupções</h3>
         <button class="map-toggle" type="button" tabindex="-1" data-mode="interruptions">Ver no mapa</button>
       </div>
       <ul class="options" id="durationType" role="listbox" aria-labelledby="durationTitle"></ul>
     </div>
 
     <div class="panel">
-      <h3 class="panel-title">Densidade populacional</h3>
+      <h3 class="title">Densidade populacional</h3>
       <button class="layer-toggle" id="densityToggle" type="button" tabindex="-1" aria-pressed="true">
-        <span class="option-row">
-          <span class="dots-icon density-scale" aria-hidden="true"></span>
-          <span class="option-text">
-            <span>Densidade visível</span>
-            <span class="option-detail">1 ponto = 1 000 habitantes</span>
-            <span class="option-detail">Ponto mais escuro = concelho mais denso</span>
-          </span>
+        <span class="icon dots" aria-hidden="true"></span>
+        <span class="text">
+          <span>Densidade visível</span>
+          <span class="detail">1 ponto = 1 000 habitantes</span>
+          <span class="detail">Ponto mais escuro = concelho mais denso</span>
         </span>
       </button>
     </div>
 
     <div class="panel">
-      <div class="panel-header">
-        <h3 class="panel-title" id="causeTitle">Principais causas registadas</h3>
+      <div class="header">
+        <h3 class="title" id="causeTitle">Principais causas registadas</h3>
         <button class="map-toggle" type="button" tabindex="-1" data-mode="causes">Ver no mapa</button>
       </div>
-      <p class="panel-legend">Total de concelhos afetados nos anos escolhidos</p>
-      <p class="panel-legend inactive-note" id="causesNote" hidden>Clica numa causa para a ver no mapa</p>
+      <p class="legend">Total de concelhos afetados nos anos escolhidos</p>
+      <p class="legend hint" id="causesNote" hidden>Clica numa causa para a ver no mapa</p>
       <ul class="options causes" id="causeType" role="listbox" aria-labelledby="causeTitle"></ul>
-      <p class="panel-legend" id="causesEmpty" hidden>Sem causas registadas nos anos escolhidos</p>
+      <p class="legend" id="causesEmpty" hidden>Sem causas registadas nos anos escolhidos</p>
     </div>
   </aside>
 
   <div id="chart"></div>
-  <div id="timeline"></div>
+  <div class="panel" id="timeline"></div>
 
   <script type="module" src="js/main.js"></script>
 </body>

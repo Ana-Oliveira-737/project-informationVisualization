@@ -1,9 +1,5 @@
-// Lista de opções sempre aberta (role="listbox"): `render(li, valor)` desenha cada opção.
-// Com `multiple`, cada clique liga/desliga a opção (fica sempre pelo menos uma escolhida),
-// e `initial` e o valor passado a `onChange` são listas, pela ordem de `values`.
-// Com `allowNone`, pode desligar-se também a última (fica sem nenhuma escolhida).
-// Com `allValue` (e `multiple`), uma primeira opção liga todas ou, se já estão todas, desliga-as.
-// Devolve o valor escolhido no início.
+// Always-open option list. With `multiple`, each click toggles (at least one stays, unless `allowNone`); with
+// `allValue`, a first option toggles all. Returns the initial value.
 export function initOptionList(list, {values, initial, render, onChange, multiple = false, allowNone = false, allValue}) {
   const hasAll = multiple && allValue !== undefined;
   const allSelected = () => values.every(d => selected.has(d));
@@ -33,7 +29,7 @@ export function initOptionList(list, {values, initial, render, onChange, multipl
     } else if (selected.size > 1 || allowNone) {
       selected.delete(value);
     } else {
-      return; // não se pode desligar a última
+      return;
     }
     showSelected();
     onChange(multiple ? values.filter(d => selected.has(d)) : value);

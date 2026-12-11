@@ -1,28 +1,53 @@
 :root {
     --text-color: #000000;
-    --border-radius: 8px;
     --margin: 20px;
     --timeline-height: 105px;
-    --panel-scale: 0.8; /* tamanho dos painéis (popup e painéis da direita) */
+    --panel-scale: 0.8; /* panel scale */
 
-    --primary-color: #FED026;
-    --outline-color: #92571e; /* contornos (painéis, popup, timeline, região escolhida) e sublinhado dos elementos escolhidos */
+    --outline-color: #92571e; /* outlines and underlines */
     --secondary-color: #FFFFFF;
-    --hover-color: color-mix(in srgb, var(--outline-color) 15%, var(--secondary-color)); /* castanho claro, ao passar o rato */
+    --hover-color: color-mix(in srgb, var(--outline-color) 15%, var(--secondary-color));
+    --soft-hover-color: color-mix(in srgb, var(--hover-color) 50%, transparent); /* pill buttons */
+    --faded-opacity: 0.4;
 
-    /* Cartões (popup, dicas, painéis da direita e timeline): contorno leve, cantos redondos e sombra suave */
+    --heading-font-size: 1.5rem;
+    --panel-font-size: 1.3rem;
+    --small-font-size: 0.9rem;
+    --tight-line-height: 1.2;
+    --small-line-height: 1.3;
+
+    --selected-underline: underline 3px var(--outline-color);
+    --selected-underline-offset: 5px;
+
+    --pill-radius: 999px;
+    --pill-line-height: 1.4;
+
+    /* Rows of the popup, tooltips and options */
+    --row-gap: 16px;      /* between columns */
+    --row-spacing: 4px;   /* between rows */
+
+    /* Cards */
     --card-border: 1px solid color-mix(in srgb, var(--outline-color) 35%, transparent);
     --card-radius: 18px;
-    --card-shadow: 0 8px 28px rgb(0 0 0 / 0.16);
-    --item-radius: 10px; /* opções e botões dentro dos cartões */
-    --muted-color: #6b6b6b; /* explicações e legendas */
+    --card-shadow: 0 8px 28px rgb(0 0 0 / 0.2);
+    --item-radius: 10px;
+    --muted-color: #6b6b6b;
 
-    /* Pontos da densidade: do cinzento claro (concelhos menos densos) ao quase preto (mais densos) */
-    --density-light-color: #c8c8c8;
-    --density-dark-color: #1a1a1a;
+    /* Map: warm tones of --outline-color, like the selectable buttons */
+    --background-color: #F8F5F2;
+    --land-color: #E2D9D0;  /* regions without data */
+    /* Opaque: shared borders are drawn twice (once per region) and must not get darker */
+    --map-outline-color: color-mix(in srgb, var(--outline-color) 70%, var(--secondary-color));
+    --pole-shadow-color: rgb(70 40 15 / 0.3);
+    /* Hex (read by d3): the lightest cause shade, and the density dots from least to most dense */
+    --cause-light-color: #F6EFE8;
 
-    /* 1, 2 e 3 travessas */
-    --type-1-color: var(--primary-color);
+    --density-light-color: #a98467;
+    --density-dark-color: #6c584c;
+
+    /* Low, medium and high voltage (low also in the timeline bars) */
+    --type-1-color: #FED026;
     --type-2-color: #F08A24;
     --type-3-color: #B8441E;
+    --number-color: #aba370;
 }

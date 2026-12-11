@@ -1,70 +1,61 @@
-// Rede da E-Redes (dados abertos, rede atual, sem ano), por concelho:
-// - apoios de Baixa Tensão: um poste por linha (ficheiro grande: lido aos bocados, sem guardar as linhas)
-// - postos de transformação (Média → Baixa Tensão): um por linha, com o n.º de clientes que alimenta
-import {concelhoFinder, parseNumber} from "./eredes.js";
+// Current E-Redes network per municipality: low-voltage poles and transformer stations
+import {municipalityFinder, parseNumber, csv, withoutBom} from "./eredes.js";
+import {getOrSet} from "./utils.js";
 
 const POLES_URL = "data/apoios-baixa-tensao.csv";
 const TRANSFORMERS_URL = "data/postos-transformacao-distribuicao.csv";
 
-const csv = d3.dsvFormat(";");
+export async function loadNetwork(municipalities) {
+  const findMunicipality = municipalityFinder(municipalities);
+  const [poleCounts, transformerText] = await Promise.all([countPolesByMunicipality(), d3.text(TRANSFORMERS_URL)]);
 
-export async function loadNetwork(concelhos) {
-  const findConcelho = concelhoFinder(concelhos);
-  const [poleCounts, transformerText] = await Promise.all([countPolesByConcelho(), d3.text(TRANSFORMERS_URL)]);
-
-  // concelho → n.º de postes de Baixa Tensão
   const poles = new Map();
   let unmatched = 0;
   const unmatchedNames = [];
   for (const [name, count] of poleCounts) {
-    // Pelo nome ou, se a coluna tiver o código do concelho, pelo código
-    const concelho = findConcelho(name, /^\d{3,6}$/.test(name) ? name : undefined);
-    if (!concelho) {
+    const municipality = findMunicipality(name, /^\d{3,6}$/.test(name) ? name : undefined);
+    if (!municipality) {
       unmatched += count;
       unmatchedNames.push(name);
       continue;
     }
-    poles.set(concelho.id, (poles.get(concelho.id) ?? 0) + count);
+    poles.set(municipality.id, (poles.get(municipality.id) ?? 0) + count);
   }
 
-  // concelho → {n.º de postos de transformação, n.º de clientes}
   const transformers = new Map();
   for (const row of csv.parse(withoutBom(transformerText))) {
-    const concelho = findConcelho(row["Concelho"], row["CodDistritoConcelho"]);
-    if (!concelho) {
+    const municipality = findMunicipality(row["Concelho"], row["CodDistritoConcelho"]);
+    if (!municipality) {
       unmatched++;
       continue;
     }
-    const totals = transformers.get(concelho.id) ?? transformers.set(concelho.id, {count: 0, clients: 0}).get(concelho.id);
+    const totals = getOrSet(transformers, municipality.id, () => ({count: 0, clients: 0}));
     totals.count++;
     const clients = parseNumber(row["Número de Clientes"]);
     if (Number.isFinite(clients)) totals.clients += clients;
   }
 
-  // Só contagens, para confirmar a ligação sem abrir os ficheiros (F12 → Consola)
-  console.info(`E-Redes, rede: postes de BT em ${poles.size} concelhos, postos de transformação em ${transformers.size} concelhos`);
-  if (unmatched) console.warn(`E-Redes, rede: ${unmatched} linhas sem concelho correspondente no mapa (ignoradas)`);
-  // PARA A UTILIZADORA LER (não lido pelo assistente): nomes de concelho dos postes que não ligaram ao mapa
+  console.info(`E-Redes, network: low-voltage poles in ${poles.size} municipalities, transformer stations in ${transformers.size}`);
+  if (unmatched) console.warn(`E-Redes, network: ${unmatched} rows without a matching municipality on the map (ignored)`);
+  // Municipality names that did not match the map
   if (unmatchedNames.length) {
-    console.warn(`E-Redes, postes de BT: ${unmatchedNames.length} nomes de concelho sem correspondência. Primeiros:`,
+    console.warn(`E-Redes, low-voltage poles: ${unmatchedNames.length} unmatched municipality names. First ones:`,
         unmatchedNames.slice(0, 10));
   }
 
-  // PARA A UTILIZADORA LER: concelhos do mapa sem postes de BT no ficheiro
-  const withoutPoles = concelhos.filter(c => !poles.has(c.id)).map(c => c.properties.name);
-  if (withoutPoles.length) console.warn(`E-Redes, postes de BT: ${withoutPoles.length} concelhos do mapa sem dados:`, withoutPoles);
+  const withoutPoles = municipalities.filter(c => !poles.has(c.id)).map(c => c.properties.name);
+  if (withoutPoles.length) console.warn(`E-Redes, low-voltage poles: ${withoutPoles.length} map municipalities without data:`, withoutPoles);
 
   return {
-    // NaN = concelho sem dados no ficheiro
+    // NaN = municipality without data
     lowVoltagePoles: id => poles.get(id) ?? NaN,
     transformers: id => transformers.get(id)?.count ?? NaN,
     clients: id => transformers.get(id)?.clients ?? NaN,
   };
 }
 
-// Conta as linhas de cada concelho à medida que o ficheiro chega. O separador e a coluna "Concelho"
-// vêm do cabeçalho; as aspas são respeitadas (ex.: coordenadas "lat, lon")
-async function countPolesByConcelho() {
+// Counts each municipality's rows as the (large) file streams in, without keeping them
+async function countPolesByMunicipality() {
   const response = await fetch(POLES_URL);
   if (!response.ok) throw new Error(`${POLES_URL}: ${response.status}`);
   const reader = response.body.getReader();
@@ -82,7 +73,7 @@ async function countPolesByConcelho() {
       return;
     }
     const fields = splitLine(line, header.separator);
-    // Se a linha tiver colunas a mais (separador dentro de um valor sem aspas), o concelho é a última
+    // Extra columns (unquoted separator): the municipality is the last one
     const name = (fields.length === header.size ? fields[header.column] : fields.at(-1))?.trim();
     if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
   };
@@ -123,4 +114,3 @@ function splitLine(line, separator) {
   return fields;
 }
 
-const withoutBom = text => text.replace(/^﻿/, "");

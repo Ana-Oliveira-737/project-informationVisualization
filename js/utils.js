@@ -1,16 +1,30 @@
-// Números à portuguesa: "1 234,56"
+// Portuguese number format: "1 234,56"
 const locale = d3.formatLocale({decimal: ",", thousands: " ", grouping: [3], currency: ["", " €"]});
 export const formatNumber = locale.format(",.2~f");
-// Curto, para escrever no mapa e na timeline: 2 casas decimais abaixo de 1, 3 algarismos a partir daí
-export const formatShort = value => (value < 1 ? formatNumber(value) : formatNumber(+d3.format(".3r")(value)));
+// Short: 2 decimals below 1, otherwise 3 significant digits
 
-export function readStyle() {
-  const css = getComputedStyle(document.documentElement);
-  const cssVar = name => css.getPropertyValue(name).trim();
+export function formatShort(value) {
+  return value < 1 ? formatNumber(value) : formatNumber(+d3.format(".3r")(value));
+}
 
-  return {
-    margin: parseFloat(cssVar("--margin")),
-  };
+export function readMargin() {
+  return parseFloat(cssValue("--margin"));
+}
+
+// Value of a variable from root.css
+export function cssValue(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+// NaN if no value is known
+export function sumOrNaN(values) {
+  const known = values.filter(Number.isFinite);
+  return known.length ? d3.sum(known) : NaN;
+}
+
+export function getOrSet(map, key, create) {
+  if (!map.has(key)) map.set(key, create());
+  return map.get(key);
 }
 
 export function debounce(fn, delay) {
@@ -21,10 +35,10 @@ export function debounce(fn, delay) {
   };
 }
 
-// Anos seguidos como intervalo ("2017–2019"), os outros separados por vírgulas
+// Consecutive years as a range ("2017–2019")
 export function yearsLabel(years) {
   const runs = [];
-  for (const year of [...years].sort((a, b) => a - b)) {
+  for (const year of [...years].sort(d3.ascending)) {
     const last = runs.at(-1);
     if (last && year === last[1] + 1) last[1] = year;
     else runs.push([year, year]);

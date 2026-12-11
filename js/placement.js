@@ -1,34 +1,32 @@
-// Coloca cada grupo de postes (assente na base; os postes e os valores são retângulos) de uma camada (ex.: os concelhos de um
-// distrito), na vista em que é visto, de modo a que:
-//  - a base fique dentro da sua região, longe das fronteiras;
-//  - o grupo todo (postes e valores) fique dentro da parte visível do mapa (`view`), fora dos painéis
-//    e do título (`obstacles`);
-//  - nenhum grupo toque noutro (os da frente a tapar os de trás).
-// Sem espaço, o grupo estreita (`fit`: os postes aproximam-se e os valores sobem uns por cima dos
-// outros); os grupos que mesmo assim não cabem ficam com os valores mais pequenos (`shrinkLabel`).
-// Das escalas de `options` (postes mais estreitos), fica a primeira em que cabem todos sem mais
-// valores reduzidos do que com a última.
-// Cada item tem `measure(fit, option)` → {base, left, right, top}: largura da base e extensão do grupo
-// (em unidades do desenho; `unit` converte-as para o mapa), em relação ao meio da base.
+// Arranges the pole groups of a layer (e.g. the municipalities of a district) so that each base stays inside its
+// region, each group inside the `view` and outside the `obstacles`, and no group touches another. Without room a
+// group narrows (`fit`) and, as a last resort, its values shrink (`shrinkLabel`). The first scale in `options`
+// where all fit is kept. `item.measure(fit, option)` → {base, left, right, top}, in drawing units (`unit` →
+// map).
 
 const BORDER_MARGIN = 4; // px
-const EDGE_MARGIN = 1;   // px, em regiões estreitas (a base fica mesmo dentro, sem tocar na fronteira)
-const PADDING = 2;       // unidades do desenho, entre grupos vizinhos (~3px)
-// Até 0.55: os postes aproximam-se (os valores por cima sobem para não se tocarem)
+const EDGE_MARGIN = 1;   // px, in narrow regions
+const PADDING = 2;       // between neighboring groups
+// Down to 0.55 the poles move closer; beyond that, only where they still do not fit
 const FIT_SCALES = [1, 0.85, 0.7, 0.55];
-// Só para regiões onde nem assim cabem: as bases juntam-se mais, mas ficam dentro da região
 const LAST_RESORT_FITS = [0.45, 0.35, 0.25, 0.15];
 const MIN_FIT = FIT_SCALES.at(-1);
 const ALL_FITS = [...FIT_SCALES, ...LAST_RESORT_FITS];
 const NARROW_ROUNDS = 8;
 const ITERATIONS = 300;
-const ROUND_ITERATIONS = 80; // depois de estreitar (já estão quase no sítio)
+const ROUND_ITERATIONS = 80; // after narrowing
 const GRID_CELLS = 30;
+const EPSILON = 1e-9;
+// Points along the base that must be inside the region (because of concave borders)
+const BASE_POINTS = [-0.5, -0.375, -0.25, -0.125, 0, 0.125, 0.25, 0.375, 0.5];
+const CHECK_EVERY = 10; // steps between overlap checks
+const UNTANGLE_PASSES = 6;
+const MASK_DETAIL = 3;  // mask pixels per px, so the base stays inside even when zoomed in
 
-// Resultados já calculados de cada camada (`key`: os valores atuais; voltar a uns filtros já vistos é imediato)
+// Results per layer and `key` (returning to filters already seen is instant)
 const layerResults = new WeakMap();
 
-// Acrescenta a cada item `base`, `fit`, `option` e `placed` (false se não houve forma de cumprir tudo).
+// Adds `base`, `fit`, `option` and `placed` to each item
 export function placeLayer(items, settings) {
   if (!layerResults.has(items)) layerResults.set(items, new Map());
   const cache = layerResults.get(items);
@@ -39,7 +37,7 @@ export function placeLayer(items, settings) {
   cache.get(settings.key).forEach((result, i) => Object.assign(items[i], result));
 }
 
-function arrangeLayer(items, {zoom, unit, options, shrinkLabel = null, view = null, obstacles = []}) {
+function arrangeLayer(items, {zoom, unit, options, shrinkLabel, view, obstacles}) {
   const boxes = items.map(item => ({item, unit, view, obstacles}));
   const fits = () => boxes.every(box => box.valid) && !hasOverlaps(boxes);
 
@@ -48,31 +46,28 @@ function arrangeLayer(items, {zoom, unit, options, shrinkLabel = null, view = nu
     box.measures = new Map();
     findStart(box, zoom);
   };
-  // Ao procurar a escala, sem `untangle` (demorado): só no arranjo final
+  // `untangle` (slow) only in the final arrangement
   let quick = false;
   const settle = () => {
     spreadOut(boxes);
-    // Os que ainda se tocam estreitam (os valores sobem uns por cima dos outros) e afastam-se outra vez
     for (let round = 0; round < NARROW_ROUNDS && hasOverlaps(boxes); round++) {
       for (const box of overlapping(boxes)) {
-        const next = ALL_FITS.find(fit => fit < box.fit - 1e-9);
+        const next = ALL_FITS.find(fit => fit < box.fit - EPSILON);
         if (next) narrow(box, next);
       }
       spreadOut(boxes, ROUND_ITERATIONS);
     }
-    // Os que ainda se tocam procuram um sítio livre na sua região (do mais perto ao mais longe do centro)
+    // Groups still touching look for a free spot in their region
     for (const box of [...boxes.filter(box => !box.valid), ...overlapping(boxes)]) relocate(box, boxes);
     if (!quick) untangle(boxes);
     return fits();
   };
-  // Com a escala `option` e, nos grupos que mesmo assim não cabem, os valores um pouco mais pequenos
-  // (`shrinkLabel(option)` → a escala seguinte, ou null), até caberem
-  // (desiste assim que passa de `maxReduced` grupos com os valores reduzidos)
+  // With scale `option`; groups that do not fit shrink their values (gives up past `maxReduced`)
   const tryOption = (option, maxReduced = Infinity) => {
     for (const box of boxes) setOption(box, option);
     let ok = settle();
     const reducedCount = () => boxes.filter(box => box.option !== option).length;
-    while (shrinkLabel && !ok) {
+    while (!ok) {
       const stuck = [...new Set([...boxes.filter(box => !box.valid), ...overlapping(boxes)])];
       const next = stuck.map(box => [box, shrinkLabel(box.option)]).filter(([, smaller]) => smaller);
       if (!next.length) break;
@@ -82,10 +77,7 @@ function arrangeLayer(items, {zoom, unit, options, shrinkLabel = null, view = nu
     }
     return {ok, reduced: reducedCount()};
   };
-  // Da preferida à última (quanto mais à frente, mais fácil caberem): a primeira em que cabem todos sem
-  // mais grupos com os valores reduzidos do que com a última. Se o aperto é dos valores (regiões
-  // minúsculas), encolher os postes não ajuda: ficam do tamanho que cabe.
-  // (a preferida, se couber sem reduzir nenhum valor, nem precisa de ser comparada com a última)
+  // The first scale where all fit with no more shrunk values than with the last one (binary search)
   quick = options.length > 1;
   if (tryOption(options[0], 0).ok) return finish();
   if (options.length === 1) {
@@ -101,7 +93,7 @@ function arrangeLayer(items, {zoom, unit, options, shrinkLabel = null, view = nu
   if (good(options[0])) {
     found = 0;
   } else if (options.length > 2) {
-    let [lo, hi] = [1, options.length - 1]; // options[lo - 1] não serve; options[hi] serve
+    let [lo, hi] = [1, options.length - 1];
     while (lo < hi) {
       const mid = Math.floor((lo + hi) / 2);
       if (good(options[mid])) hi = mid;
@@ -110,7 +102,7 @@ function arrangeLayer(items, {zoom, unit, options, shrinkLabel = null, view = nu
     found = lo;
   }
   quick = false;
-  tryOption(options[found]); // deixa as caixas na escala escolhida
+  tryOption(options[found]);
   return finish();
 
   function finish() {
@@ -119,7 +111,7 @@ function arrangeLayer(items, {zoom, unit, options, shrinkLabel = null, view = nu
   }
 }
 
-// O ponto de partida só depende do tamanho do grupo: guardado por região, escala e vista
+// The starting point only depends on the group size: cached
 function findStart(box, zoom) {
   const starts = box.item.starts ??= new Map();
   const key = `${zoom}|${box.unit}|${JSON.stringify(box.option)}|${JSON.stringify(box.item.measure(1, box.option))}|${JSON.stringify(box.view)}`;
@@ -134,12 +126,11 @@ function findStart(box, zoom) {
 }
 
 function findNewStart(box, zoom) {
-  const fits = ALL_FITS;
-  // Longe das fronteiras; numa região estreita, a base pode ir quase até à fronteira
+  // Away from the borders or, in narrow regions, almost up to them
   for (const margin of [BORDER_MARGIN, EDGE_MARGIN]) {
     box.fits = regionMask(box.item, zoom, margin);
     box.margin = margin;
-    for (const fit of fits) {
+    for (const fit of ALL_FITS) {
       setFit(box, fit);
       box.base = nearestValidPoint(box);
       if (box.base) {
@@ -148,7 +139,7 @@ function findNewStart(box, zoom) {
       }
     }
   }
-  // Não cabe: fica no centro da região, e esta escala não serve (tenta-se uma mais pequena)
+  // Does not fit: stays at the center and this scale is rejected
   box.base = [...box.item.anchor];
   box.valid = false;
 }
@@ -161,19 +152,19 @@ function setFit(box, fit) {
   const pad = PADDING / 2;
   box.parts = parts?.map(([x0, y0, x1, y1]) => [(x0 - pad) * unit, (y0 - pad) * unit, (x1 + pad) * unit, (y1 + pad) * unit]);
   box.width = base * unit;
-  box.left = (left - PADDING / 2) * unit;
-  box.right = (right + PADDING / 2) * unit;
+  box.left = (left - pad) * unit;
+  box.right = (right + pad) * unit;
   box.height = (-top + PADDING) * unit;
 }
 
+// The region center or the closest point where the group fits (null if none)
 function nearestValidPoint(box) {
   const {anchor} = box.item;
   if (baseFits(box, anchor)) return [...anchor];
-
   return candidatesOf(box.item).find(point => baseFits(box, point)) ?? null;
 }
 
-// Pontos de uma grelha na região, do mais perto ao mais longe do centro (calculados uma vez por região)
+// Grid points in the region, from closest to farthest from the center
 function candidatesOf(item) {
   if (!item.candidates) {
     const {anchor, bounds: [[x0, y0], [x1, y1]]} = item;
@@ -184,30 +175,28 @@ function candidatesOf(item) {
   return item.candidates;
 }
 
-// Toda a base dentro da região (vários pontos, para não passar por cima de reentrâncias da fronteira)
-// e o grupo todo dentro da vista, fora dos obstáculos
-const BASE_POINTS = [-0.5, -0.375, -0.25, -0.125, 0, 0.125, 0.25, 0.375, 0.5];
+// The whole base inside the region (several points, because of concave borders) and the group in view, outside
+// the obstacles
 function baseFits(box, [x, y]) {
   return BASE_POINTS.every(t => box.fits(x + t * box.width, y)) && isVisible(box, [x, y]);
 }
 
 function isVisible(box, [x, y]) {
   const [x0, y0, x1, y1] = [x + box.left, y - box.height, x + box.right, y];
-  if (box.view) {
-    const [[vx0, vy0], [vx1, vy1]] = box.view;
-    if (x0 < vx0 || y0 < vy0 || x1 > vx1 || y1 > vy1) return false;
-  }
+  const [[vx0, vy0], [vx1, vy1]] = box.view;
+  if (x0 < vx0 || y0 < vy0 || x1 > vx1 || y1 > vy1) return false;
   return box.obstacles.every(([[ox0, oy0], [ox1, oy1]]) => x1 <= ox0 || x0 >= ox1 || y1 <= oy0 || y0 >= oy1);
 }
 
-const distance = ([ax, ay], [bx, by]) => Math.hypot(ax - bx, ay - by);
+function distance([ax, ay], [bx, by]) {
+  return Math.hypot(ax - bx, ay - by);
+}
 
-const CHECK_EVERY = 10; // passos entre verificações: pára assim que não há sobreposições
 function spreadOut(boxes, iterations = ITERATIONS) {
-  if (!hasOverlaps(boxes)) return; // já ficam todos no ponto de partida
+  if (!hasOverlaps(boxes)) return;
   for (let step = 0; step < iterations; step++) {
     if (step % CHECK_EVERY === 0 && step > 0 && !hasOverlaps(boxes)) return;
-    // Volta ao ponto de partida cada vez menos; nos últimos 30% só afasta
+    // Pulls back to the start less and less; the last 30% only pushes apart
     const pull = 0.05 * Math.max(0, 1 - step / (iterations * 0.7));
     for (const box of boxes) {
       tryMove(box, 0, (box.home[0] - box.base[0]) * pull);
@@ -222,7 +211,7 @@ function spreadOut(boxes, iterations = ITERATIONS) {
   }
 }
 
-// Pelo lado em que se sobrepõem menos; se a região não deixar, pelo outro; senão, estreita-os
+// Along the axis with less overlap; otherwise the other one; otherwise they narrow
 function separate(a, b) {
   const [overlapX, overlapY] = overlapOf(a, b);
   if (overlapX <= 0 || overlapY <= 0) return;
@@ -233,7 +222,6 @@ function separate(a, b) {
   for (const box of [a, b]) narrow(box, Math.max(MIN_FIT, box.fit * 0.95));
 }
 
-// Mais estreito só se continuar dentro da região e da vista
 function narrow(box, fit) {
   if (fit >= box.fit) return;
   const previous = box.fit;
@@ -241,7 +229,7 @@ function narrow(box, fit) {
   if (!baseFits(box, box.base)) setFit(box, previous);
 }
 
-// Se um não se puder mexer, o outro faz o caminho todo
+// If one cannot move, the other goes the whole way
 function pushApart(a, b, axis, amount) {
   const step = (b.base[axis] < a.base[axis] ? -1 : 1) * amount / 2;
   const movedA = tryMove(a, axis, -step);
@@ -260,8 +248,7 @@ function tryMove(box, axis, delta) {
   return true;
 }
 
-// Quanto se sobrepõem (em x e em y): as caixas inteiras ou, se os grupos indicam as suas partes (postes e
-// valores), as duas partes que mais se sobrepõem (um poste alto pode passar entre os de outro grupo)
+// Overlap [x, y]: of the boxes or, when present, of the two parts (poles and values) that overlap the most
 function overlapOf(a, b) {
   const whole = [
     Math.min(a.base[0] + a.right, b.base[0] + b.right) - Math.max(a.base[0] + a.left, b.base[0] + b.left),
@@ -286,20 +273,16 @@ function overlapOf(a, b) {
   return worst;
 }
 
-// Primeiro ponto da grelha da região (o mais perto do centro) onde o grupo cabe sem tocar em nenhum
-// outro, com a largura atual ou mais estreito; se não houver, fica onde está
+// First grid point where the group fits without touching another, at the current width or narrower
 function relocate(box, boxes) {
   const others = boxes.filter(other => other !== box);
-  const start = {base: box.base, fit: box.fit};
+  const {base: startBase, fit: startFit} = box;
   for (const fit of [box.fit, ...ALL_FITS.filter(fit => fit < box.fit)]) {
     setFit(box, fit);
     const point = candidatesOf(box.item).find(candidate => {
       if (!baseFits(box, candidate)) return false;
       box.base = candidate;
-      return others.every(other => {
-        const [x, y] = overlapOf(box, other);
-        return x <= 1e-9 || y <= 1e-9;
-      });
+      return !others.some(other => touches(box, other));
     });
     if (point) {
       box.base = [...point];
@@ -307,13 +290,11 @@ function relocate(box, boxes) {
       return;
     }
   }
-  setFit(box, start.fit);
-  box.base = start.base;
+  setFit(box, startFit);
+  box.base = startBase;
 }
 
-// Grupos que ainda se tocam (vários encostados, sem nenhum sítio livre só para um): cada um, à vez, vai
-// para o sítio da sua região (e a largura) onde menos toca nos outros, até nenhum se tocar
-const UNTANGLE_PASSES = 6;
+// Groups still touching: each moves to the spot (and width) where it touches the others the least
 function untangle(boxes) {
   for (let pass = 0; pass < UNTANGLE_PASSES && hasOverlaps(boxes); pass++) {
     let improved = false;
@@ -327,10 +308,10 @@ function untangle(boxes) {
           if (!baseFits(box, candidate)) continue;
           box.base = candidate;
           const cost = overlapCost(box, others, best.cost);
-          if (cost < best.cost - 1e-9) best = {cost, base: candidate, fit};
-          if (best.cost <= 1e-9) break;
+          if (cost < best.cost - EPSILON) best = {cost, base: candidate, fit};
+          if (best.cost <= EPSILON) break;
         }
-        if (best.cost <= 1e-9) break;
+        if (best.cost <= EPSILON) break;
       }
       if (best.base !== box.base || best.fit !== box.fit) improved = true;
       setFit(box, best.fit);
@@ -340,40 +321,34 @@ function untangle(boxes) {
   }
 }
 
-// Soma das áreas em que `box` toca nos outros (pára ao passar de `limit`)
+// Total area where `box` touches the others (stops past `limit`)
 function overlapCost(box, others, limit = Infinity) {
   let cost = 0;
   for (const other of others) {
     const [x, y] = overlapOf(box, other);
-    if (x > 1e-9 && y > 1e-9) cost += x * y + 1e-6;
+    if (x > EPSILON && y > EPSILON) cost += x * y + 1e-6;
     if (cost >= limit) break;
   }
   return cost;
 }
 
+function touches(a, b) {
+  const [x, y] = overlapOf(a, b);
+  return x > EPSILON && y > EPSILON;
+}
+
 function overlapping(boxes) {
-  return boxes.filter((a, i) => boxes.some((b, j) => {
-    if (i === j) return false;
-    const [x, y] = overlapOf(a, b);
-    return x > 1e-9 && y > 1e-9;
-  }));
+  return boxes.filter(a => boxes.some(b => a !== b && touches(a, b)));
 }
 
 function hasOverlaps(boxes) {
-  const EPSILON = 1e-9;
-  return boxes.some((a, i) => boxes.slice(i + 1).some(b => {
-    const [x, y] = overlapOf(a, b);
-    return x > EPSILON && y > EPSILON;
-  }));
+  return boxes.some((a, i) => boxes.slice(i + 1).some(b => touches(a, b)));
 }
 
-// Região desenhada num canvas, sem uma faixa de `margin` px junto à fronteira: consultar
-// píxeis é muito mais rápido do que testar o caminho a cada movimento.
-const maskContext = document.createElement("canvas").getContext("2d", {willReadFrequently: true});
+// Region drawn on a canvas, minus a `margin` px band along the border: reading pixels is faster than testing the
+// path
+let maskContext = null; // one canvas for every mask, created on first use
 
-// Guardada em cada item (é usada de cada vez que os grupos são arrumados)
-// (com MASK_DETAIL píxeis por px: a base fica mesmo dentro, mesmo vista com mais zoom)
-const MASK_DETAIL = 3;
 function regionMask(item, zoom, margin) {
   item.masks ??= new Map();
   const key = `${zoom}|${margin}`;
@@ -384,7 +359,8 @@ function regionMask(item, zoom, margin) {
 function drawMask({area, bounds: [[x0, y0], [x1, y1]]}, zoom, margin) {
   const width = Math.ceil((x1 - x0) * zoom) + 1;
   const height = Math.ceil((y1 - y0) * zoom) + 1;
-  maskContext.canvas.width = width; // também limpa o canvas
+  maskContext ??= document.createElement("canvas").getContext("2d", {willReadFrequently: true});
+  maskContext.canvas.width = width; // also clears it
   maskContext.canvas.height = height;
   maskContext.setTransform(zoom, 0, 0, zoom, -x0 * zoom, -y0 * zoom);
   maskContext.fill(area);

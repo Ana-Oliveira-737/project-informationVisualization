@@ -1,12 +1,11 @@
-// Mercator → rotação à volta do eixo horizontal + perspetiva → ajuste ao retângulo pedido.
+// Mercator tilted in perspective, fitted to the given rectangle → d3.geoPath
 
-const TILT_ANGLE = 40 * Math.PI / 180; // 0 = visto de cima
-const CAMERA_DISTANCE = 4;             // menor = perspetiva mais forte
+const TILT_ANGLE = 40 * Math.PI / 180; // 0 = seen from above
+const CAMERA_DISTANCE = 4;             // smaller = stronger perspective
 
 export function tiltedProjection(country, [[left, top], [right, bottom]]) {
   const mercator = d3.geoMercator().fitExtent([[-0.5, -0.5], [0.5, 0.5]], country);
 
-  // y < 0 (norte) fica mais longe da câmara
   const tilt = ([x, y]) => {
     const depth = -y * Math.sin(TILT_ANGLE);
     const scale = CAMERA_DISTANCE / (CAMERA_DISTANCE + depth);
@@ -19,15 +18,13 @@ export function tiltedProjection(country, [[left, top], [right, bottom]]) {
   const dx = (left + right) / 2 - k * (x0 + x1) / 2;
   const dy = (top + bottom) / 2 - k * (y0 + y1) / 2;
 
-  const project = lonLat => {
+  return planarPath(lonLat => {
     const [x, y] = tilted(lonLat);
     return [dx + k * x, dy + k * y];
-  };
-
-  return {project, path: planarPath(project)};
+  });
 }
 
-// Planar: a geometria esférica do D3 não aceitaria a perspetiva
+// Planar: D3's spherical geometry would not accept the perspective
 function planarPath(project) {
   return d3.geoPath(d3.geoTransform({
     point(lon, lat) {

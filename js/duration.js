@@ -2,7 +2,7 @@ import {initOptionList} from "./options.js";
 
 const DURATIONS = {
   short: {label: "Duração breve", detail: "de 0 a 3 minutos", note: "Sem dados em baixa tensão", interpolator: d3.interpolateBlues, domain: [0, 3]},
-  long: {label: "Duração longa", detail: "mais de 3 minutos", interpolator: d3.interpolateGreens, domain: [3, 300]},
+  long: {label: "Duração longa", detail: "mais de 3 minutos", interpolator: d3.interpolateRgbBasis(["#f0ead2", "#dde58f", "#adc178", "#a98467", "#6c584c"]), domain: [3, 300]},
 };
 const SCALE_STEPS = 10;
 // Part of the d3 color scale in use (0 = white, 1 = darkest)

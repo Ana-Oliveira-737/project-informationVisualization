@@ -1,98 +1,119 @@
-import {drawDensity} from "./density.js";
-import {tiltedProjection} from "./perspective.js";
-import {drawPoles} from "./poles.js";
-import {readMargin, cssValue} from "./utils.js";
-import {durationColor} from "./duration.js";
+import { drawDensity } from './density.js'
+import { tiltedProjection } from './perspective.js'
+import { drawPoles } from './poles.js'
+import { readMargin, cssValue } from './utils.js'
+import { durationColor } from './duration.js'
 
-const MAX_ZOOM = 60;
-const ZOOM_DURATION = 750; // ms
-const ZOOM_FILL = 0.9;     // share of the area the region fills
-const MUNICIPALITY_ZOOM = 2.5; // relative to the district zoom
-const HOME_TRIES = 5;      // homeTransform
-const MAP_SCALE = 1.1;     // relative to the free area
+const MAX_ZOOM = 60
+const ZOOM_DURATION = 750 // ms
+const ZOOM_FILL = 0.9 // share of the area the region fills
+const MUNICIPALITY_ZOOM = 2.5 // relative to the district zoom
+const HOME_TRIES = 5 // homeTransform
+const MAP_SCALE = 1.1 // relative to the free area
 // Maximum pole height (px) in each view; in a municipality view they grow with the zoom
-const COUNTRY_POLE_HEIGHT = 120;
-const DISTRICT_POLE_HEIGHT = 60;
-const SELECTED_STROKE = 3;
+const COUNTRY_POLE_HEIGHT = 120
+const DISTRICT_POLE_HEIGHT = 60
+const SELECTED_STROKE = 3
 // Density dots grow with the zoom, but less (1 = like the map, 0 = fixed)
-const DOT_GROW = 0.5;
-// Cause map: lighter with fewer occurrences, down to --cause-light-color (also with no occurrences)
-const CAUSE_MIN = 0.2; // share of the color at the lowest count
+const DOT_GROW = 0.5
 
 // `value`, `colorValue` and `causeFill` read the current filters: call `refresh()` after changing them.
 // `obstacles` (window boxes): where poles cannot go.
-export function drawMap({municipalities, districts, country, density}, {top, bottom, sideWidth, obstacles, value, colorValue, causeFill, durationType, poleTypes, showDensity: densityShown, onFocus, onSelect}) {
-  const width = window.innerWidth;
-  const height = window.innerHeight;
-  const margin = readMargin();
+export function drawMap(
+  { municipalities, districts, country, density },
+  {
+    top,
+    bottom,
+    sideWidth,
+    obstacles,
+    value,
+    colorValue,
+    causeFill,
+    durationType,
+    poleTypes,
+    showDensity: densityShown,
+    onFocus,
+    onSelect,
+  },
+) {
+  const width = window.innerWidth
+  const height = window.innerHeight
+  const margin = readMargin()
 
-  let selectedDistrict = null;
-  let selectedMunicipality = null;
-  let hovered = null;
-  let color = durationColor(durationType);
+  let selectedDistrict = null
+  let selectedMunicipality = null
+  let hovered = null
+  let color = durationColor(durationType)
 
-  const svg = d3.create("svg")
-      .attr("viewBox", [0, 0, width, height])
-      .on("click", goBack);
+  const svg = d3.create('svg').attr('viewBox', [0, 0, width, height]).on('click', goBack)
 
   // Map slightly larger than the free area: it grows sideways and upwards
-  const grow = (value, from) => from + (value - from) * MAP_SCALE;
+  const grow = (value, from) => from + (value - from) * MAP_SCALE
   const path = tiltedProjection(country, [
     [grow(margin, width / 2), grow(top, bottom)],
     [grow(width - margin, width / 2), bottom],
-  ]);
+  ])
 
   // As in observablehq.com/@d3/zoom-to-bounding-box
-  const countryBounds = path.bounds(country);
-  const viewport = [[margin, top], [width - margin, bottom]];
-  const center = [width / 2, (top + bottom) / 2];
+  const countryBounds = path.bounds(country)
+  const viewport = [
+    [margin, top],
+    [width - margin, bottom],
+  ]
+  const center = [width / 2, (top + bottom) / 2]
   // Where the chosen region is framed: left of the panels (if there is room)
-  const freeRight = width - sideWidth + margin;
-  const fitArea = freeRight - margin > width / 3 ? [[margin, top], [freeRight, bottom]] : viewport;
-  const zoom = d3.zoom()
-      .extent(viewport)
-      .scaleExtent([1, MAX_ZOOM])
-      .translateExtent(countryBounds)
-      .on("zoom", ({transform}) => {
-        g.attr("transform", transform);
-        positionPoles(transform);
-        sizeDots(transform.k);
-      });
+  const freeRight = width - sideWidth + margin
+  const fitArea =
+    freeRight - margin > width / 3
+      ? [
+          [margin, top],
+          [freeRight, bottom],
+        ]
+      : viewport
+  const zoom = d3
+    .zoom()
+    .extent(viewport)
+    .scaleExtent([1, MAX_ZOOM])
+    .translateExtent(countryBounds)
+    .on('zoom', ({ transform }) => {
+      g.attr('transform', transform)
+      positionPoles(transform)
+      sizeDots(transform.k)
+    })
 
-  const g = svg.append("g");
+  const g = svg.append('g')
 
   // Background (regions without data)
-  g.append("path")
-      .attr("d", path(country))
-      .style("fill", "var(--land-color)");
+  g.append('path').attr('d', path(country)).style('fill', 'var(--land-color)')
 
   const districtPaths = drawRegions(g, districts, {
     path,
     onClick: selectDistrict,
     onHover: hover,
-  });
+  })
 
   const municipalityPaths = drawRegions(g, municipalities, {
     path,
     onClick: selectMunicipality,
     onHover: hover,
-  });
+  })
 
-  drawOutline(g, path(country));
+  drawOutline(g, path(country))
 
-  const densityLayer = drawDensity(g, {municipalities, path, density});
+  const densityLayer = drawDensity(g, { municipalities, path, density })
 
   // Outline of the chosen district, above the municipalities
-  const districtHighlight = g.append("path")
-      .attr("fill", "none")
-      .attr("stroke", "var(--outline-color)")
-      .attr("stroke-width", SELECTED_STROKE)
-      .attr("stroke-linejoin", "round")
-      .attr("vector-effect", "non-scaling-stroke")
-      .attr("pointer-events", "none");
+  const districtHighlight = g
+    .append('path')
+    .attr('fill', 'none')
+    .attr('stroke', 'var(--outline-color)')
+    .attr('stroke-width', SELECTED_STROKE)
+    .attr('stroke-linejoin', 'round')
+    .attr('vector-effect', 'non-scaling-stroke')
+    .attr('pointer-events', 'none')
 
-  let polesReady = false;
-  let home = homeTransform();
+  let polesReady = false
+  let home = homeTransform()
 
   // Poles arranged in the view where they appear (country or district)
   const districtPoles = drawPoles(svg, districts, {
@@ -101,305 +122,328 @@ export function drawMap({municipalities, districts, country, density}, {top, bot
     value,
     viewZoom: () => home.k,
     view: () => visibleArea(home),
-  });
+  })
 
-  const districtByName = new Map(districts.map(d => [d.properties.name, d]));
-  const districtOf = d => districtByName.get(d.properties.district);
+  const districtByName = new Map(districts.map((d) => [d.properties.name, d]))
+  const districtOf = (d) => districtByName.get(d.properties.district)
   const municipalityPoles = drawPoles(svg, municipalities, {
     path,
     maxHeight: DISTRICT_POLE_HEIGHT,
     value,
-    layer: d => d.properties.district,
+    layer: (d) => d.properties.district,
     sameWidth: true,
-    viewZoom: d => districtTransform(districtOf(d)).k,
-    view: d => visibleArea(districtTransform(districtOf(d))),
-  });
-  polesReady = true;
+    viewZoom: (d) => districtTransform(districtOf(d)).k,
+    view: (d) => visibleArea(districtTransform(districtOf(d))),
+  })
+  polesReady = true
 
-  showPoleTypes(poleTypes);
-  fitHome();
-  positionPoles(home);
-  showDensity(densityShown);
+  showPoleTypes(poleTypes)
+  fitHome()
+  positionPoles(home)
+  showDensity(densityShown)
 
-  svg.call(zoom);
-  svg.call(zoom.transform, home);
-  update();
+  svg.call(zoom)
+  svg.call(zoom.transform, home)
+  update()
 
-  return {node: svg.node(), showPoleTypes, showDensity, showDensityYear: densityLayer.showYear, refresh};
+  return {
+    node: svg.node(),
+    showPoleTypes,
+    showDensity,
+    showDensityYear: densityLayer.showYear,
+    refresh,
+  }
 
   // After the filters change
   function refresh(type) {
-    color = durationColor(type);
-    colorRegions();
-    districtPoles.setValues({arrange: false}); // arranged in fitHome
-    municipalityPoles.setValues();
-    fitHome();
+    color = durationColor(type)
+    colorRegions()
+    districtPoles.setValues({ arrange: false }) // arranged in fitHome
+    municipalityPoles.setValues()
+    fitHome()
   }
 
   function showPoleTypes(types) {
-    districtPoles.showTypes(types, {arrange: !home}); // otherwise in fitHome
-    municipalityPoles.showTypes(types);
-    if (home) fitHome();
+    districtPoles.showTypes(types, { arrange: !home }) // otherwise in fitHome
+    municipalityPoles.showTypes(types)
+    if (home) fitHome()
   }
 
   function showDensity(shown) {
-    densityLayer.group.attr("display", shown ? null : "none");
+    densityLayer.group.attr('display', shown ? null : 'none')
   }
 
   function selectDistrict(district, point) {
-    selectedDistrict = district;
-    selectedMunicipality = null;
-    update();
-    zoomTo(regionTransform(district), point);
+    selectedDistrict = district
+    selectedMunicipality = null
+    update()
+    zoomTo(regionTransform(district), point)
   }
 
   function selectMunicipality(municipality, point) {
-    selectedMunicipality = municipality;
-    update();
-    zoomTo(regionTransform(municipality), point);
+    selectedMunicipality = municipality
+    update()
+    zoomTo(regionTransform(municipality), point)
   }
 
   // Click outside: municipality → district → country
   function goBack(event) {
-    const point = d3.pointer(event, svg.node());
+    const point = d3.pointer(event, svg.node())
     if (selectedMunicipality) {
-      selectDistrict(selectedDistrict, point);
-      return;
+      selectDistrict(selectedDistrict, point)
+      return
     }
-    selectedDistrict = null;
-    update();
-    zoomTo(home, d3.zoomTransform(svg.node()).invert(center));
+    selectedDistrict = null
+    update()
+    zoomTo(home, d3.zoomTransform(svg.node()).invert(center))
   }
 
   // Popup: region under the mouse or the chosen one
   function hover(feature) {
-    hovered = feature;
-    showFocus();
+    hovered = feature
+    showFocus()
   }
 
   function showFocus() {
-    onFocus(hovered ?? selectedMunicipality ?? selectedDistrict);
+    onFocus(hovered ?? selectedMunicipality ?? selectedDistrict)
   }
 
   function update() {
-    const districtName = selectedDistrict?.properties.name;
+    const districtName = selectedDistrict?.properties.name
 
-    municipalityPaths.attr("display", d => d.properties.district === districtName ? null : "none");
+    municipalityPaths.attr('display', (d) =>
+      d.properties.district === districtName ? null : 'none',
+    )
     districtHighlight
-        .attr("display", selectedDistrict && !selectedMunicipality ? null : "none")
-        .attr("d", selectedDistrict ? path(selectedDistrict) : null);
-    colorRegions();
+      .attr('display', selectedDistrict && !selectedMunicipality ? null : 'none')
+      .attr('d', selectedDistrict ? path(selectedDistrict) : null)
+    colorRegions()
 
     municipalityPaths
-        .style("stroke", d => (d === selectedMunicipality ? "var(--outline-color)" : null))
-        .style("stroke-width", d => (d === selectedMunicipality ? SELECTED_STROKE : null))
-      .filter(d => d === selectedMunicipality)
-        .raise();
+      .style('stroke', (d) => (d === selectedMunicipality ? 'var(--outline-color)' : null))
+      .style('stroke-width', (d) => (d === selectedMunicipality ? SELECTED_STROKE : null))
+      .filter((d) => d === selectedMunicipality)
+      .raise()
 
-    districtPoles.update({isVisible: () => !districtName});
+    districtPoles.update({ isVisible: () => !districtName })
     municipalityPoles.update({
-      isVisible: d => d.properties.district === districtName,
+      isVisible: (d) => d.properties.district === districtName,
       selected: selectedMunicipality,
-    });
+    })
 
-    onSelect(selectedMunicipality ?? selectedDistrict);
-    hovered = null;
-    showFocus();
+    onSelect(selectedMunicipality ?? selectedDistrict)
+    hovered = null
+    showFocus()
   }
 
   // Color: scale from 0 to the highest value of each level (districts or municipalities)
   function colorRegions() {
-    const fill = regions => {
-      const causes = new Map(regions.data().map(d => [d, causeFill(d)]));
+    const fill = (regions) => {
+      const causes = new Map(regions.data().map((d) => [d, causeFill(d)]))
       if ([...causes.values()].some(Boolean)) {
-        const max = d3.max(causes.values(), c => c.count) || 1;
-        const light = cssValue("--cause-light-color");
-        return d => causeShade(causes.get(d), max, light);
+        const none = cssValue('--no-cause-color')
+        return (d) => causeShade(causes.get(d), none)
       }
-      const values = new Map(regions.data().map(d => [d, colorValue(d)]));
-      color.domain([0, d3.max(values.values()) || 1]);
-      const scale = color.copy();
-      return d => (Number.isFinite(values.get(d)) ? scale(values.get(d)) : null);
-    };
-    densityLayer.fade(districtPaths.data().some(d => causeFill(d)));
-    const districtFill = fill(districtPaths);
-    const municipalityFill = fill(municipalityPaths);
-    districtPaths.transition().style("fill", d => (selectedDistrict ? null : districtFill(d)));
-    municipalityPaths.transition().style("fill", municipalityFill);
+      const values = new Map(regions.data().map((d) => [d, colorValue(d)]))
+      color.domain([0, d3.max(values.values()) || 1])
+      const scale = color.copy()
+      return (d) => (Number.isFinite(values.get(d)) ? scale(values.get(d)) : null)
+    }
+    densityLayer.fade(districtPaths.data().some((d) => causeFill(d)))
+    const districtFill = fill(districtPaths)
+    const municipalityFill = fill(municipalityPaths)
+    districtPaths.transition().style('fill', (d) => (selectedDistrict ? null : districtFill(d)))
+    municipalityPaths.transition().style('fill', municipalityFill)
   }
 
   // Recomputes the country view (and applies it if it is the current one)
   function fitHome() {
-    const wasHome = d3.zoomTransform(svg.node()) === home || (!selectedDistrict && !selectedMunicipality);
-    home = homeTransform();
-    sizeDots();
-    zoom.scaleExtent([home.k, MAX_ZOOM]);
-    if (wasHome && svg.node().__zoom) zoomTo(home);
-    else zoom.translateExtent(extentFor(home));
+    const wasHome =
+      d3.zoomTransform(svg.node()) === home || (!selectedDistrict && !selectedMunicipality)
+    home = homeTransform()
+    sizeDots()
+    zoom.scaleExtent([home.k, MAX_ZOOM])
+    if (wasHome && svg.node().__zoom) zoomTo(home)
+    else zoom.translateExtent(extentFor(home))
   }
 
   // Dot size: (zoom ÷ country zoom) ^ DOT_GROW
   function sizeDots(k = d3.zoomTransform(svg.node()).k) {
-    densityLayer.resize((k / home.k) ** DOT_GROW, k);
+    densityLayer.resize((k / home.k) ** DOT_GROW, k)
   }
 
   function positionPoles(transform) {
-    districtPoles.position(transform);
-    municipalityPoles.position(transform);
+    districtPoles.position(transform)
+    municipalityPoles.position(transform)
   }
 
   // District: whole in fitArea. Municipality: with its poles, at the district zoom × municipalityRatio() (the
   // same for all, like a magnifier: every pole keeps the same scale)
   function regionTransform(feature) {
-    if (!feature.properties.district) return districtTransform(feature);
-    const k = districtTransform(districtOf(feature)).k * municipalityRatio();
-    return fitTransform(municipalityBox(feature), k);
+    if (!feature.properties.district) return districtTransform(feature)
+    const k = districtTransform(districtOf(feature)).k * municipalityRatio()
+    return fitTransform(municipalityBox(feature), k)
   }
 
   function districtTransform(feature) {
-    return fitTransform(path.bounds(feature));
+    return fitTransform(path.bounds(feature))
   }
 
   // The largest magnification (up to MUNICIPALITY_ZOOM) at which every municipality fits with its poles
   function municipalityRatio() {
-    let ratio = MUNICIPALITY_ZOOM;
+    let ratio = MUNICIPALITY_ZOOM
     for (const district of districts) {
-      const kd = districtTransform(district).k;
-      const siblings = municipalities.filter(c => c.properties.district === district.properties.name);
-      const poleBoxes = municipalityPoles.bounds(c => c.properties.district === district.properties.name);
+      const kd = districtTransform(district).k
+      const siblings = municipalities.filter(
+        (c) => c.properties.district === district.properties.name,
+      )
+      const poleBoxes = municipalityPoles.bounds(
+        (c) => c.properties.district === district.properties.name,
+      )
       siblings.forEach((c, i) => {
-        ratio = Math.min(ratio, fitScale(unionOf([path.bounds(c), poleBoxes[i]])) / kd);
-      });
+        ratio = Math.min(ratio, fitScale(unionOf([path.bounds(c), poleBoxes[i]])) / kd)
+      })
     }
-    return Math.max(1, ratio);
+    return Math.max(1, ratio)
   }
 
   function municipalityBox(municipality) {
-    return unionOf([path.bounds(municipality), ...municipalityPoles.bounds(d => d === municipality)]);
+    return unionOf([
+      path.bounds(municipality),
+      ...municipalityPoles.bounds((d) => d === municipality),
+    ])
   }
 
   // Zoom at which the box fills ZOOM_FILL of fitArea
   function fitScale([[x0, y0], [x1, y1]]) {
-    const [[ax0, ay0], [ax1, ay1]] = fitArea;
-    return Math.min(MAX_ZOOM, ZOOM_FILL / Math.max((x1 - x0) / (ax1 - ax0), (y1 - y0) / (ay1 - ay0)));
+    const [[ax0, ay0], [ax1, ay1]] = fitArea
+    return Math.min(
+      MAX_ZOOM,
+      ZOOM_FILL / Math.max((x1 - x0) / (ax1 - ax0), (y1 - y0) / (ay1 - ay0)),
+    )
   }
 
   function fitTransform(box, maxZoom = MAX_ZOOM) {
-    const [[ax0, ay0], [ax1, ay1]] = fitArea;
-    const [[x0, y0], [x1, y1]] = box;
-    const k = Math.min(maxZoom, fitScale(box));
+    const [[ax0, ay0], [ax1, ay1]] = fitArea
+    const [[x0, y0], [x1, y1]] = box
+    const k = Math.min(maxZoom, fitScale(box))
     return d3.zoomIdentity
-        .translate((ax0 + ax1) / 2, (ay0 + ay1) / 2)
-        .scale(k)
-        .translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
+      .translate((ax0 + ax1) / 2, (ay0 + ay1) / 2)
+      .scale(k)
+      .translate(-(x0 + x1) / 2, -(y0 + y1) / 2)
   }
 
   // Where poles may go (map coordinates): inside the window, outside the obstacles
   function visibleArea(transform) {
-    const toMap = ([[x0, y0], [x1, y1]]) => [transform.invert([x0, y0]), transform.invert([x1, y1])];
+    const toMap = ([[x0, y0], [x1, y1]]) => [transform.invert([x0, y0]), transform.invert([x1, y1])]
     return {
-      view: toMap([[margin, margin], [width - margin, height - margin]]),
+      view: toMap([
+        [margin, margin],
+        [width - margin, height - margin],
+      ]),
       obstacles: obstacles.map(toMap),
-    };
+    }
   }
 
   function zoomTo(transform, point) {
-    zoom.translateExtent(extentFor(transform));
-    svg.transition().duration(ZOOM_DURATION).call(zoom.transform, transform, point);
+    zoom.translateExtent(extentFor(transform))
+    svg.transition().duration(ZOOM_DURATION).call(zoom.transform, transform, point)
   }
 
   // Panning limited to the country and the target view
   function extentFor(transform) {
-    const [[vx0, vy0], [vx1, vy1]] = viewport;
-    return unionOf([countryBounds, [transform.invert([vx0, vy0]), transform.invert([vx1, vy1])]]);
+    const [[vx0, vy0], [vx1, vy1]] = viewport
+    return unionOf([countryBounds, [transform.invert([vx0, vy0]), transform.invert([vx1, vy1])]])
   }
 
   // Whole country, resting on the bottom of the map area. If a district pole (always COUNTRY_POLE_HEIGHT px)
   // leaves the window, the map shrinks until they fit
   function homeTransform() {
-    let transform = fitBottom(top);
-    if (!polesReady) return transform;
-    const [, [, y1]] = countryBounds;
-    const ay1 = viewport[1][1];
+    let transform = fitBottom(top)
+    if (!polesReady) return transform
+    const [, [, y1]] = countryBounds
+    const ay1 = viewport[1][1]
     // First with an estimate (arranging is slow), then with the arranged groups
     for (let i = 0; i <= HOME_TRIES; i++) {
-      const estimate = i === 0;
+      const estimate = i === 0
       if (!estimate) {
-        home = transform;
-        districtPoles.invalidate();
+        home = transform
+        districtPoles.invalidate()
       }
-      let k = transform.k;
+      let k = transform.k
       for (const district of districts) {
-        const {base, top: groupTop} = estimate ? districtPoles.estimatePx(district) : districtPoles.extentPx(district);
-        if (!base) continue;
+        const { base, top: groupTop } = estimate
+          ? districtPoles.estimatePx(district)
+          : districtPoles.extentPx(district)
+        if (!base) continue
         if (transform.apply(base)[1] + groupTop < margin) {
-          k = Math.min(k, (ay1 - margin + groupTop) / (y1 - base[1]));
+          k = Math.min(k, (ay1 - margin + groupTop) / (y1 - base[1]))
         }
       }
       if (k >= transform.k - 1e-9) {
-        if (estimate) continue;
-        return transform;
+        if (estimate) continue
+        return transform
       }
-      transform = fitBottom(top, k * 0.98);
+      transform = fitBottom(top, k * 0.98)
     }
-    home = transform;
-    districtPoles.invalidate();
-    return transform;
+    home = transform
+    districtPoles.invalidate()
+    return transform
   }
 
   function fitBottom(ay0, maxZoom = 1) {
-    const [[x0, y0], [x1, y1]] = countryBounds;
-    const [[ax0], [ax1, ay1]] = viewport;
-    const k = Math.min(maxZoom, (ax1 - ax0) / (x1 - x0), (ay1 - ay0) / (y1 - y0));
-    if (k === 1 && x0 >= ax0 && x1 <= ax1 && y0 >= ay0 && y1 <= ay1) return d3.zoomIdentity;
+    const [[x0, y0], [x1, y1]] = countryBounds
+    const [[ax0], [ax1, ay1]] = viewport
+    const k = Math.min(maxZoom, (ax1 - ax0) / (x1 - x0), (ay1 - ay0) / (y1 - y0))
+    if (k === 1 && x0 >= ax0 && x1 <= ax1 && y0 >= ay0 && y1 <= ay1) return d3.zoomIdentity
     return d3.zoomIdentity
-        .translate((ax0 + ax1) / 2, ay1)
-        .scale(k)
-        .translate(-(x0 + x1) / 2, -y1);
+      .translate((ax0 + ax1) / 2, ay1)
+      .scale(k)
+      .translate(-(x0 + x1) / 2, -y1)
   }
-
 }
 
-function drawRegions(parent, features, {path, onClick, onHover}) {
-  const regions = parent.append("g")
-      .attr("fill", "transparent")
-      .style("stroke", "var(--map-outline-color)")
-      .attr("stroke-width", 1) // like the country outline
-      .attr("stroke-linejoin", "round")
-      .attr("cursor", "pointer")
-    .selectAll("path")
+function drawRegions(parent, features, { path, onClick, onHover }) {
+  const regions = parent
+    .append('g')
+    .attr('fill', 'transparent')
+    .style('stroke', 'var(--map-outline-color)')
+    .attr('stroke-width', 1) // like the country outline
+    .attr('stroke-linejoin', 'round')
+    .attr('cursor', 'pointer')
+    .selectAll('path')
     .data(features)
-    .join("path")
-      .attr("vector-effect", "non-scaling-stroke")
-      .attr("d", path)
-      .on("click", (event, d) => {
-        event.stopPropagation(); // the SVG would go back
-        onClick(d, d3.pointer(event, parent.node().ownerSVGElement));
-      })
-      .on("mouseenter", (event, d) => onHover(d))
-      .on("mouseleave", () => onHover(null));
+    .join('path')
+    .attr('vector-effect', 'non-scaling-stroke')
+    .attr('d', path)
+    .on('click', (event, d) => {
+      event.stopPropagation() // the SVG would go back
+      onClick(d, d3.pointer(event, parent.node().ownerSVGElement))
+    })
+    .on('mouseenter', (event, d) => onHover(d))
+    .on('mouseleave', () => onHover(null))
 
-  return regions;
+  return regions
 }
 
 function drawOutline(parent, d) {
-  parent.append("path")
-      .attr("fill", "none")
-      .style("stroke", "var(--map-outline-color)")
-      .attr("vector-effect", "non-scaling-stroke")
-      .attr("pointer-events", "none")
-      .attr("d", d);
+  parent
+    .append('path')
+    .attr('fill', 'none')
+    .style('stroke', 'var(--map-outline-color)')
+    .attr('vector-effect', 'non-scaling-stroke')
+    .attr('pointer-events', 'none')
+    .attr('d', d)
 }
 
-// From `light` to the full color, on a square root (small counts stay distinct)
-function causeShade({color, count}, max, light) {
-  if (!(count > 0)) return light;
-  return d3.interpolateRgb(light, color)(CAUSE_MIN + (1 - CAUSE_MIN) * Math.sqrt(count / max));
+// The full color of the most frequent cause; `none` with no cause registered (no shades in between)
+function causeShade({ color, count }, none) {
+  return count > 0 ? color : none
 }
 
 function unionOf(boxes) {
   return [
-    [d3.min(boxes, b => b[0][0]), d3.min(boxes, b => b[0][1])],
-    [d3.max(boxes, b => b[1][0]), d3.max(boxes, b => b[1][1])],
-  ];
+    [d3.min(boxes, (b) => b[0][0]), d3.min(boxes, (b) => b[0][1])],
+    [d3.max(boxes, (b) => b[1][0]), d3.max(boxes, (b) => b[1][1])],
+  ]
 }

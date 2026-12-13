@@ -1,51 +1,61 @@
-import {initOptionList} from "./options.js";
-import {setTooltip} from "./tooltip.js";
+import { initOptionList } from './options.js'
+import { setTooltip } from './tooltip.js'
 
-// One color per cause, in order of frequency
-const CAUSE_COLORS = ["#d32f2f", "#7b1fa2", "#ec407a", "#283593", "#00838f"];
-export const ALL_CAUSES = "all";
-const ALL_CAUSES_LABEL = "Todas as causas";
+// One color per cause, in order of frequency --- first to five
+const CAUSE_COLORS = ['#d32f2f', '#7b1fa2', '#ec407a', '#283593', '#00838f']
+export const ALL_CAUSES = 'all'
+const ALL_CAUSES_LABEL = 'Todas as causas'
 
 // List of the top causes (none may be chosen), with the number of affected municipalities. Redrawn when the
 // years change. Returns the chosen causes.
-export function initCauseSelector(list, {causes, selected, empty, onChange}) {
-  list.replaceChildren();
-  empty.hidden = causes.length > 0;
+export function initCauseSelector(list, { causes, selected, empty, onChange }) {
+  list.replaceChildren()
+  empty.hidden = causes.length > 0
   return initOptionList(list, {
     values: causes,
-    initial: selected.filter(cause => causes.includes(cause)),
+    initial: selected.filter((cause) => causes.includes(cause)),
     multiple: true,
     allowNone: true,
     allValue: ALL_CAUSES,
     render(option, cause) {
-      option.classed("all", cause === ALL_CAUSES).append("span")
-          .attr("class", "icon")
-          .attr("aria-hidden", true)
-          .style("--cause-color", cause === ALL_CAUSES ? allColors(causes) : causeColor(causes, cause));
-      option.append("span").attr("class", "name").text(cause === ALL_CAUSES ? ALL_CAUSES_LABEL : cause);
-      option.append("span").attr("class", "count");
+      option
+        .classed('all', cause === ALL_CAUSES)
+        .append('span')
+        .attr('class', 'icon')
+        .attr('aria-hidden', true)
+        .style(
+          '--cause-color',
+          cause === ALL_CAUSES ? allColors(causes) : causeColor(causes, cause),
+        )
+      option
+        .append('span')
+        .attr('class', 'name')
+        .text(cause === ALL_CAUSES ? ALL_CAUSES_LABEL : cause)
+      option.append('span').attr('class', 'count')
     },
     onChange,
-  });
+  })
 }
 
 // `count(cause)`: number of municipalities where it occurred
 export function showCounts(list, count) {
-  d3.select(list).selectAll(".count")
-      .text(cause => count(cause));
-  setTooltip(d3.select(list).selectAll("[role=option]"), cause => ({
-    kind: cause === ALL_CAUSES ? "Principais causas" : "Causa registada",
+  d3.select(list)
+    .selectAll('.count')
+    .text((cause) => count(cause))
+  setTooltip(d3.select(list).selectAll('[role=option]'), (cause) => ({
+    kind: cause === ALL_CAUSES ? 'Principais causas' : 'Causa registada',
     title: cause === ALL_CAUSES ? ALL_CAUSES_LABEL : cause,
-    rows: [{title: "Concelhos afetados", subtitle: "Nos anos escolhidos", value: count(cause)}],
-  }));
+    rows: [{ title: 'Concelhos afetados', subtitle: 'Nos anos escolhidos', value: count(cause) }],
+  }))
 }
 
 export function causeColor(causes, cause) {
-  return CAUSE_COLORS[causes.indexOf(cause) % CAUSE_COLORS.length];
+  return CAUSE_COLORS[causes.indexOf(cause) % CAUSE_COLORS.length]
 }
 
 function allColors(causes) {
-  const step = 100 / causes.length;
-  return `linear-gradient(${causes.map((cause, i) =>
-    `${causeColor(causes, cause)} ${i * step}% ${(i + 1) * step}%`).join(", ")})`;
+  const step = 100 / causes.length
+  return `linear-gradient(${causes
+    .map((cause, i) => `${causeColor(causes, cause)} ${i * step}% ${(i + 1) * step}%`)
+    .join(', ')})`
 }

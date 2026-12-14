@@ -139,6 +139,7 @@ function addListeners() {
 async function showNetworkWhenLoaded() {
   try {
     state.network = await loadNetwork(data.municipalities)
+    if (SCALE_OF[state.poleMeasure]) state.map.refresh(filters.durationType) // scale of a network measure
     showInfo()
   } catch (error) {
     console.error('E-Redes, network:', error)
@@ -171,6 +172,12 @@ function render() {
     sideWidth: sideBox.width + 2 * margin,
     obstacles: [...[timelineBox, sideBox].map(corners), popup],
     value: poleValue,
+    reference: poleReference,
+    scaleValue: poleScaleValue,
+    homeZoom: () => HOME_ZOOM[state.poleMeasure] ?? 1,
+    homeScale: () => HOME_SCALE[state.poleMeasure] ?? null,
+    heightShare: () => HEIGHT_SHARE[state.poleMeasure] ?? 1,
+    districtUnitHeight: () => DISTRICT_UNIT_HEIGHT[state.poleMeasure] ?? null,
     colorValue,
     causeFill,
     durationType: filters.durationType,
@@ -409,30 +416,77 @@ function municipalitiesOf(region) {
   return data.byDistrict.get(region.properties.name) ?? []
 }
 
-function regionTotal(region, indicator, types) {
+function regionTotal(region, indicator, types, durationType = filters.durationType) {
   return sumOrNaN(
     municipalitiesOf(region).flatMap((m) =>
       filters.years.flatMap((year) =>
-        types.map((type) => indicator(m.id, year, type, filters.durationType)),
+        types.map((type) => indicator(m.id, year, type, durationType)),
       ),
     ),
   )
 }
 
 // Height of each pole: the chosen measure (NaN = no pole)
-function poleValue(region, type) {
+function poleValue(region, type, durationType = filters.durationType) {
   const measure = state.poleMeasure
   const only = POLE_MEASURES[measure].type
-  return only && type !== only ? NaN : measureTotal(region, measure, [type])
+  return only && type !== only ? NaN : measureTotal(region, measure, [type], durationType)
+}
+
+// Measures drawn with the scale of another one (up to its highest value in both durations): the same value has the
+// same height in both. Their poles may be taller than the maximum; the map shrinks if they leave the window
+const SCALE_OF = {
+  clientsPerPole: 'frequency',
+  clientsPerTransformer: 'frequency',
+  duration: 'transformers',
+}
+
+// Initial zoom of the country view per measure, × the zoom where its poles fit (above 1, the tallest may leave the
+// window). "Time without power": between the zooms of "interruptions per client" and "transformer stations"
+const HOME_ZOOM = { frequency: 1.08, duration: 0.9 }
+// Initial zoom of the country view, fixed (not relative to the poles)
+const HOME_SCALE = { poles: 0.5 }
+
+// District view: fixed height (px) of 1 unit, per measure (instead of the tallest pole at the maximum height).
+// "Interruptions per client" and the measures drawn with its scale
+const DISTRICT_UNIT_HEIGHT = {
+  frequency: 2,
+  clientsPerPole: 2,
+  clientsPerTransformer: 2,
+  duration: 0.5,
+  transformers: 0.5,
+  poles: 0.02,
+}
+
+// Tallest pole per measure, × the maximum height ("transformer stations": 200 px of 250; "time without power"
+// shares their scale, so the same)
+const HEIGHT_SHARE = { transformers: 0.8, duration: 0.8 }
+
+// Poles used for the width and the map fit: the highest value of the two durations, so nothing changes with the
+// duration or voltage types
+function poleReference(region, type) {
+  const values = ['short', 'long'].map((durationType) => poleValue(region, type, durationType))
+  return d3.max(values) ?? NaN
+}
+
+// Height scale, up to the highest reference value (the same value has the same height in both durations) or, with
+// SCALE_OF, the highest value of the other measure in both durations
+function poleScaleValue(region, type) {
+  const other = SCALE_OF[state.poleMeasure]
+  if (!other) return poleReference(region, type)
+  const values = ['short', 'long'].map((durationType) =>
+    measureTotal(region, other, [type], durationType),
+  )
+  return d3.max(values) ?? poleReference(region, type) // its own until the other is loaded
 }
 
 // Value of a measure in the region, for the chosen years and the given types (the network: only its own type)
-function measureTotal(region, measure, types) {
+function measureTotal(region, measure, types, durationType = filters.durationType) {
   switch (measure) {
     case 'frequency':
-      return regionTotal(region, eredes.frequency, types)
+      return regionTotal(region, eredes.frequency, types, durationType)
     case 'duration':
-      return regionTotal(region, eredes.duration, types)
+      return regionTotal(region, eredes.duration, types, durationType)
     case 'poles':
       return networkTotals(region, 'lowVoltagePoles')[0]
     case 'transformers':

@@ -23,6 +23,10 @@ const CHAR_WIDTH = 0.68 // width of a digit, in font sizes
 const VALUE_PAD = 2 // between neighboring values
 const VALUE_LINE = VALUE_SIZE * 1.3
 const DESCENT = 0.25 // below the baseline (the comma)
+const SEPARATE_ROUNDS = 50 // separateValues
+const [TEXT_ASCENT, TEXT_DESCENT] = [1.15, 0.4] // the whole text box (in font sizes), above and below the baseline
+const SEPARATE_GAP = 0.6 // drawing units, between values moved apart
+const SEPARATE_EPSILON = 0.01 // drawing units: closer than this, they do not move
 
 // Widths to try, from preferred to last (the pole shrinks as a whole, without distortion; the height does not
 // change). Only groups that still do not fit shrink their values.
@@ -39,8 +43,30 @@ const SCALE_OPTIONS = POLE_SCALES.map((poleScale) => ({ poleScale, labelScale: 1
 export function drawPoles(
   parent,
   features,
-  { path, value, maxHeight, viewZoom, layer = () => 0, view, sameWidth = false },
+  {
+    path,
+    value,
+    reference = value,
+    scaleValue = reference,
+    heightShare = () => 1, // tallest pole, × `maxHeight`
+    maxHeight,
+    viewZoom,
+    layer = () => 0,
+    view,
+    sameWidth = false,
+    widthFactor = 1,
+    width = null,
+    scaleByLayer = false,
+    unitHeight = () => null, // fixed height (px) of 1 unit, instead of the highest value at `maxHeight`
+    // Numbers moved apart: estimated digit width (in font sizes) and the space between them (drawing units)
+    separate = { charWidth: CHAR_WIDTH, gap: SEPARATE_GAP },
+  },
 ) {
+  // Widths to try in this view (`widthFactor` × the base ones: wider poles where the view is closer). `width`:
+  // always that one, whatever the height of the poles
+  const scaleOptions = width
+    ? [{ poleScale: width, labelScale: 1 }]
+    : SCALE_OPTIONS.map((option) => ({ ...option, poleScale: option.poleScale * widthFactor }))
   const items = features.map((feature) => ({
     feature,
     anchor: path.centroid(feature),
@@ -55,7 +81,7 @@ export function drawPoles(
     d.measure = (fit, option) => layoutGroup(d, fit, option, measuredTypes).extent
   }
 
-  const poleHeight = d3.scaleLinear().range([0, maxHeight / PX_PER_UNIT])
+  let poleUnit = maxHeight / PX_PER_UNIT // height of the highest value (drawing units)
   let shownTypes = POLE_TYPES
   const layers = [...d3.group(items, (d) => layer(d.feature)).values()]
   let lastTransform = null
@@ -98,24 +124,42 @@ export function drawPoles(
     bounds(isIncluded) {
       const included = items.filter((d) => isIncluded(d.feature))
       arrangePending(layers.filter((layerItems) => layerItems.some((d) => isIncluded(d.feature))))
-      return included.map(({ base: [x, y], extent: { left, right, top }, mapScale }) => [
-        [x + left * mapScale, y + top * mapScale],
-        [x + right * mapScale, y],
-      ])
+      return included.map((d) => {
+        const {
+          reference: {
+            base: [x, y],
+          },
+          mapScale,
+        } = d
+        const { left, right, top } = referenceExtent(d)
+        return [
+          [x + left * mapScale, y + top * mapScale],
+          [x + right * mapScale, y],
+        ]
+      })
     },
+    // The map is fitted to the `reference` poles (the same zoom whatever is shown)
     // Estimate without arranging: group at the region center → {base, top (px)}
     estimatePx(feature) {
       const d = itemOf.get(feature)
-      return {
-        base: d.anchor,
-        top: layoutGroup(d, 1, SCALE_OPTIONS[0], POLE_TYPES).extent.top * PX_PER_UNIT,
-      }
+      const { top } = referenceExtent(d, { fit: 1, option: scaleOptions[0] })
+      return { base: d.anchor, top: top * PX_PER_UNIT }
     },
     // Arranged group: {base (on the map), top (px)}
     extentPx(feature) {
       const d = itemOf.get(feature)
       arrangePending(layers.filter((layerItems) => layerItems.includes(d)))
-      return { base: d.base, top: d.extent.top * PX_PER_UNIT }
+      return { base: d.reference.base, top: referenceExtent(d).top * PX_PER_UNIT }
+    },
+    // Like extentPx, with the current values (poles and their numbers as drawn)
+    currentExtentPx(feature) {
+      const d = itemOf.get(feature)
+      arrangePending(layers.filter((layerItems) => layerItems.includes(d)))
+      const shown = d.poles.filter((p) => isShownIn(p, shownTypes))
+      const top = d3.min(shown, (p) =>
+        Math.min(-heightOf(p), p.valueY - VALUE_SIZE * (p.valueScale ?? 1) * TEXT_ASCENT),
+      )
+      return { base: d.base, top: (top ?? 0) * PX_PER_UNIT }
     },
     update({ isVisible: visible, selected = null }) {
       isVisible = visible
@@ -129,14 +173,26 @@ export function drawPoles(
     },
   }
 
-  // Heights from 0 to the highest value. `arrange: false`: arrange only when needed
+  // Heights from 0 to the highest `scaleValue` (of all voltage types: none taller than `maxHeight`). The widths and
+  // the map fit use the `reference` values. `arrange: false`: arrange only when needed
   function setValues({ arrange = true } = {}) {
     for (const d of items)
       for (const p of d.poles) {
         p.value = value(d.feature, p.bars)
         p.label = Number.isFinite(p.value) ? formatShort(p.value) : ''
+        p.reference = reference(d.feature, p.bars)
+        p.scaleValue = scaleValue(d.feature, p.bars)
       }
-    poleHeight.domain([0, d3.max(items, (d) => d3.max(d.poles, (p) => p.value)) || 1])
+    const highest = (groups) => d3.max(groups, (d) => d3.max(d.poles, (p) => p.scaleValue)) || 1
+    // `scaleByLayer`: each layer (district) up to its own highest value; otherwise all up to the highest one
+    const unit = unitHeight()
+    // With `unitHeight`: the value that would be `maxHeight` tall
+    const scaleMax = unit ? (heightShare() * maxHeight) / unit : scaleByLayer ? null : highest(items)
+    for (const layerItems of layers) {
+      const max = scaleMax ?? highest(layerItems)
+      for (const d of layerItems) d.scaleMax = max
+    }
+    poleUnit = (heightShare() * maxHeight) / PX_PER_UNIT
     for (const layerItems of layers) pending.add(layerItems)
     if (arrange && isVisible)
       arrangePending(layers.filter((layerItems) => layerItems.some((d) => isVisible(d.feature))))
@@ -173,36 +229,107 @@ export function drawPoles(
     draw(poles.filter((p) => arranged.has(p.item)))
   }
 
-  // Arranges a layer with the current values. The scale is shared by all voltage types (the same value always
-  // has the same height). Keeps the largest width that fits, up to `maxWidth` → that width
+  // Arranges a layer. Everything is placed with the `reference` values (the highest of both durations), so the
+  // width and the positions of the groups and poles do not change with the duration; only the shown voltage
+  // types count. Keeps the largest width that fits, up to `maxWidth` → that width
   function arrange(layerItems, maxWidth = Infinity) {
     const { settings, viewKey, keyOf } = settingsOf(layerItems)
     const { zoom } = settings
-    measuredTypes = POLE_TYPES
-    const options = SCALE_OPTIONS.filter(({ poleScale }) => poleScale <= maxWidth)
-    placeLayer(layerItems, {
-      ...settings,
-      key: `${viewKey}|${options[0].poleScale}|${keyOf(POLE_TYPES)}`,
-      options,
-    })
-    if (shownTypes.length < POLE_TYPES.length) {
-      const { poleScale } = layerItems[0].option
-      measuredTypes = shownTypes
+    const options = scaleOptions.filter(({ poleScale }) => poleScale <= maxWidth)
+    withReference(layerItems, () => {
+      measuredTypes = POLE_TYPES
       placeLayer(layerItems, {
         ...settings,
-        key: `${viewKey}|${poleScale}|${keyOf(shownTypes)}`,
-        options: [{ poleScale, labelScale: 1 }],
+        key: `${viewKey}|${options[0].poleScale}|${keyOf(POLE_TYPES)}`,
+        options,
       })
-    }
+      // Kept for the map fit, which must not depend on what is shown
+      for (const d of layerItems) d.reference = { base: d.base, fit: d.fit, option: d.option }
+      if (shownTypes.length < POLE_TYPES.length) {
+        const { poleScale } = layerItems[0].option
+        measuredTypes = shownTypes
+        placeLayer(layerItems, {
+          ...settings,
+          key: `${viewKey}|${poleScale}|${keyOf(shownTypes)}`,
+          options: [{ poleScale, labelScale: 1 }],
+        })
+      }
+    })
     for (const d of layerItems) {
       d.mapScale = PX_PER_UNIT / zoom // drawing units → map
-      const { positions, extent } = layoutGroup(d, d.fit, d.option, shownTypes)
+      const { positions: slots, extent } = withReference([d], () =>
+        layoutGroup(d, d.fit, d.option, shownTypes),
+      )
       d.extent = extent
+      // Each pole in its slot; the values above the current heights (a 0 on the ground)
+      const xOf = new Map(slots.map(({ pole, x }) => [pole, x]))
+      const positions = d.poles
+        .filter((p) => isShownIn(p, shownTypes))
+        .map((pole) => ({ pole, x: xOf.get(pole) ?? 0 }))
       for (const p of d.poles) Object.assign(p, d.option, { x: 0, valueY: 0 })
-      for (const { pole, x, y } of positions) Object.assign(pole, { x, valueY: y })
+      for (const { pole, x } of positions) Object.assign(pole, { x, valueY: -0.5 })
       placeValues(positions, d.option)
     }
+    separateValues(layerItems)
     return layerItems[0].option.poleScale
+  }
+
+  // No value touches another (also of another group): the touching ones move sideways, apart, as little as possible.
+  // The poles do not move
+  function separateValues(layerItems) {
+    const labels = layerItems.flatMap((d) =>
+      d.poles
+        .filter((p) => isShownIn(p, shownTypes) && p.label)
+        .map((p) => {
+          const size = p.value === 0 ? ZERO_SIZE * p.labelScale : VALUE_SIZE * p.valueScale
+          const scale = d.mapScale // drawing units → map
+          return {
+            p,
+            d,
+            scale,
+            x: d.base[0] + p.x * scale, // center, on the map
+            half: ((p.label.length * separate.charWidth * size) / 2 + separate.gap / 2) * scale,
+            top: d.base[1] + (p.valueY - TEXT_ASCENT * size) * scale,
+            bottom: d.base[1] + (p.valueY + TEXT_DESCENT * size) * scale,
+          }
+        }),
+    )
+    for (let round = 0; round < SEPARATE_ROUNDS; round++) {
+      let moved = false
+      labels.sort((a, b) => a.x - b.x)
+      for (let i = 0; i < labels.length; i++)
+        for (let j = i + 1; j < labels.length; j++) {
+          const [a, b] = [labels[i], labels[j]]
+          const overlap = a.x + a.half - (b.x - b.half)
+          if (overlap <= SEPARATE_EPSILON * a.scale) continue
+          if (a.bottom <= b.top || b.bottom <= a.top) continue
+          const push = overlap / 2
+          a.x -= push
+          b.x += push
+          moved = true
+        }
+      if (!moved) break
+    }
+    for (const d of layerItems) for (const p of d.poles) p.valueDx = 0
+    for (const { p, d, scale, x } of labels) p.valueDx = (x - d.base[0]) / scale - p.x
+  }
+
+  // Extent of a group with the `reference` values of all voltage types, as arranged with them
+  function referenceExtent(d, { fit, option } = d.reference) {
+    return withReference([d], () => layoutGroup(d, fit, option, POLE_TYPES).extent)
+  }
+
+  // Runs `fn` with the `reference` values in place of the current ones → its result
+  function withReference(layerItems, fn) {
+    const poles = layerItems.flatMap((d) => d.poles)
+    const current = poles.map(({ value, label }) => ({ value, label }))
+    for (const p of poles) {
+      p.value = p.reference
+      p.label = Number.isFinite(p.value) ? formatShort(p.value) : ''
+    }
+    const result = fn()
+    poles.forEach((p, i) => Object.assign(p, current[i]))
+    return result
   }
 
   function settingsOf(layerItems) {
@@ -380,7 +507,8 @@ export function drawPoles(
   }
 
   function heightOf(p) {
-    return Math.max(0, poleHeight(Number.isFinite(p.value) ? p.value : 0))
+    const v = Number.isFinite(p.value) ? p.value : 0
+    return Math.max(0, (poleUnit * v) / (p.item?.scaleMax || 1))
   }
 
   function isShownIn(p, types) {
@@ -415,7 +543,7 @@ function drawGlyph(poles, heightOf) {
     .attr('class', 'glyph')
     .attr('transform', (p) => {
       const scale = glyphScale(p)
-      return scale < 1 ? `scale(${scale})` : null
+      return scale !== 1 ? `scale(${scale})` : null
     })
     .selectAll('rect')
     .data((p) => {
@@ -448,6 +576,7 @@ function drawValue(poles) {
     .append('text')
     .attr('class', 'value')
     .attr('text-anchor', 'middle')
+    .attr('x', (p) => p.valueDx ?? 0)
     .attr('y', (p) => p.valueY)
     .attr('font-size', (p) =>
       p.value === 0 ? ZERO_SIZE * p.labelScale : VALUE_SIZE * p.valueScale,

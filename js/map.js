@@ -6,13 +6,19 @@ import { durationColor } from './duration.js'
 
 const MAX_ZOOM = 60
 const ZOOM_DURATION = 750 // ms
-const ZOOM_FILL = 0.9 // share of the area the region fills
+const ZOOM_FILL = 0.8 // share of the area the region fills
 const MUNICIPALITY_ZOOM = 2.5 // relative to the district zoom
 const HOME_TRIES = 5 // homeTransform
 const MAP_SCALE = 1.1 // relative to the free area
 // Maximum pole height (px) in each view; in a municipality view they grow with the zoom
-const COUNTRY_POLE_HEIGHT = 120
-const DISTRICT_POLE_HEIGHT = 60
+const COUNTRY_POLE_HEIGHT = 250
+// Width of the country view poles (× the base width): fixed, so it does not change with the height
+const COUNTRY_POLE_WIDTH = 0.4
+// Numbers moved apart in the country view: closer than in the district view (digit width, space between them)
+const COUNTRY_SEPARATE = { charWidth: 0.55, gap: 0.2 }
+const DISTRICT_POLE_HEIGHT = 40
+// Poles in the district view: wider than in the country view (× the base widths, the largest that fits)
+const DISTRICT_POLE_WIDTH = 1.5
 const SELECTED_STROKE = 3
 // Density dots grow with the zoom, but less (1 = like the map, 0 = fixed)
 const DOT_GROW = 0.5
@@ -27,6 +33,12 @@ export function drawMap(
     sideWidth,
     obstacles,
     value,
+    reference,
+    scaleValue,
+    homeZoom = () => 1,
+    homeScale = () => null,
+    heightShare = () => 1,
+    districtUnitHeight = () => null,
     colorValue,
     causeFill,
     durationType,
@@ -119,7 +131,12 @@ export function drawMap(
   const districtPoles = drawPoles(svg, districts, {
     path,
     maxHeight: COUNTRY_POLE_HEIGHT,
+    width: COUNTRY_POLE_WIDTH,
+    separate: COUNTRY_SEPARATE,
     value,
+    reference,
+    scaleValue,
+    heightShare,
     viewZoom: () => home.k,
     view: () => visibleArea(home),
   })
@@ -130,8 +147,14 @@ export function drawMap(
     path,
     maxHeight: DISTRICT_POLE_HEIGHT,
     value,
+    reference,
+    scaleValue,
+    heightShare,
+    unitHeight: districtUnitHeight,
     layer: (d) => d.properties.district,
+    scaleByLayer: true, // the tallest pole of each district at the maximum height
     sameWidth: true,
+    widthFactor: DISTRICT_POLE_WIDTH,
     viewZoom: (d) => districtTransform(districtOf(d)).k,
     view: (d) => visibleArea(districtTransform(districtOf(d))),
   })
@@ -161,6 +184,12 @@ export function drawMap(
     districtPoles.setValues({ arrange: false }) // arranged in fitHome
     municipalityPoles.setValues()
     fitHome()
+    refitDistrict()
+  }
+
+  // The district view again, if it is the current one (its poles may have other heights)
+  function refitDistrict() {
+    if (selectedDistrict && !selectedMunicipality) zoomTo(regionTransform(selectedDistrict))
   }
 
   function showPoleTypes(types) {
@@ -280,13 +309,51 @@ export function drawMap(
   // District: whole in fitArea. Municipality: with its poles, at the district zoom × municipalityRatio() (the
   // same for all, like a magnifier: every pole keeps the same scale)
   function regionTransform(feature) {
-    if (!feature.properties.district) return districtTransform(feature)
+    if (!feature.properties.district) return lowerToFit(feature, districtTransform(feature))
     const k = districtTransform(districtOf(feature)).k * municipalityRatio()
     return fitTransform(municipalityBox(feature), k)
   }
 
   function districtTransform(feature) {
     return fitTransform(path.bounds(feature))
+  }
+
+  // The district with its poles (as drawn, with the current values), centered vertically in fitArea. If they do not fit there: moved down until the tops
+  // of its poles are inside the window (at most until the district touches the bottom of the window). If that is not
+  // enough, smaller (zoomed out, the poles shrink with the map), resting on the bottom of the window
+  function lowerToFit(district, transform) {
+    if (!polesReady) return transform
+    const name = district.properties.name
+    const tops = []
+    for (const municipality of municipalities) {
+      if (municipality.properties.district !== name) continue
+      const { base, top: poleTop } = municipalityPoles.currentExtentPx(municipality)
+      if (base) tops.push({ base, poleTop })
+    }
+    if (!tops.length) return transform
+    const highest = d3.min(tops, ({ base, poleTop }) => transform.apply(base)[1] + poleTop)
+    const [[x0, y0], [x1, y1]] = path.bounds(district)
+    const [[, ay0], [, ay1]] = fitArea
+    const spanTop = Math.min(highest, transform.apply([0, y0])[1])
+    const spanBottom = transform.apply([0, y1])[1]
+    if (spanBottom - spanTop <= ay1 - ay0) {
+      const dy = (ay0 + ay1) / 2 - (spanTop + spanBottom) / 2
+      return d3.zoomIdentity.translate(transform.x, transform.y + dy).scale(transform.k)
+    }
+    const bottom = height - margin
+    const room = bottom - transform.apply([0, y1])[1]
+    if (highest - room >= margin) {
+      const dy = Math.min(Math.max(0, margin - highest), Math.max(0, room))
+      return dy > 0 ? d3.zoomIdentity.translate(transform.x, transform.y + dy).scale(transform.k) : transform
+    }
+    // Share of the zoom (and of the pole heights) at which every pole top is inside the window
+    const share = d3.min(
+      tops,
+      ({ base, poleTop }) => (bottom - margin) / ((y1 - base[1]) * transform.k - poleTop),
+    )
+    const k = transform.k * Math.min(1, share)
+    const centerX = transform.apply([(x0 + x1) / 2, 0])[0]
+    return d3.zoomIdentity.translate(centerX - k * ((x0 + x1) / 2), bottom - k * y1).scale(k)
   }
 
   // The largest magnification (up to MUNICIPALITY_ZOOM) at which every municipality fits with its poles
@@ -359,6 +426,21 @@ export function drawMap(
   // Whole country, resting on the bottom of the map area. If a district pole (always COUNTRY_POLE_HEIGHT px)
   // leaves the window, the map shrinks until they fit
   function homeTransform() {
+    if (polesReady && homeScale()) {
+      // Fixed zoom for this measure
+      home = fitBottom(top, homeScale())
+      districtPoles.invalidate()
+      return home
+    }
+    const transform = fitPoleTops()
+    if (!polesReady || homeZoom() === 1) return transform
+    // Larger or smaller, for this measure (never larger than the whole country in the map area)
+    home = fitBottom(top, transform.k * homeZoom())
+    districtPoles.invalidate()
+    return home
+  }
+
+  function fitPoleTops() {
     let transform = fitBottom(top)
     if (!polesReady) return transform
     const [, [, y1]] = countryBounds

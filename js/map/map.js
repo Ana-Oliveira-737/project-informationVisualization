@@ -20,6 +20,7 @@ const DISTRICT_POLE_HEIGHT = 40
 // Poles in the district view: wider than in the country view (× the base widths, the largest that fits)
 const DISTRICT_POLE_WIDTH = 1.5
 const SELECTED_STROKE = 3
+const HOVER_STROKE = 2
 // Density dots grow with the zoom, but less (1 = like the map, 0 = fixed)
 const DOT_GROW = 0.5
 
@@ -33,8 +34,8 @@ export function drawMap(
     sideWidth,
     obstacles,
     value,
-    reference,
     scaleValue,
+    references,
     homeZoom = () => 1,
     homeScale = () => null,
     heightShare = () => 1,
@@ -114,15 +115,9 @@ export function drawMap(
 
   const densityLayer = drawDensity(g, { municipalities, path, density })
 
-  // Outline of the chosen district, above the municipalities
-  const districtHighlight = g
-    .append('path')
-    .attr('fill', 'none')
-    .attr('stroke', 'var(--outline-color)')
-    .attr('stroke-width', SELECTED_STROKE)
-    .attr('stroke-linejoin', 'round')
-    .attr('vector-effect', 'non-scaling-stroke')
-    .attr('pointer-events', 'none')
+  // Whole borders of the chosen region and of the region under the mouse, above every other line
+  const selectedOutline = drawFocusOutline(g, SELECTED_STROKE)
+  const hoverOutline = drawFocusOutline(g, HOVER_STROKE)
 
   let polesReady = false
   let home = homeTransform()
@@ -134,8 +129,8 @@ export function drawMap(
     width: COUNTRY_POLE_WIDTH,
     separate: COUNTRY_SEPARATE,
     value,
-    reference,
     scaleValue,
+    references,
     heightShare,
     viewZoom: () => home.k,
     view: () => visibleArea(home),
@@ -147,8 +142,8 @@ export function drawMap(
     path,
     maxHeight: DISTRICT_POLE_HEIGHT,
     value,
-    reference,
     scaleValue,
+    references,
     heightShare,
     unitHeight: districtUnitHeight,
     layer: (d) => d.properties.district,
@@ -230,6 +225,7 @@ export function drawMap(
   // Popup: region under the mouse or the chosen one
   function hover(feature) {
     hovered = feature
+    hoverOutline.attr('d', feature ? path(feature) : null)
     showFocus()
   }
 
@@ -243,16 +239,9 @@ export function drawMap(
     municipalityPaths.attr('display', (d) =>
       d.properties.district === districtName ? null : 'none',
     )
-    districtHighlight
-      .attr('display', selectedDistrict && !selectedMunicipality ? null : 'none')
-      .attr('d', selectedDistrict ? path(selectedDistrict) : null)
+    const selected = selectedMunicipality ?? selectedDistrict
+    selectedOutline.attr('d', selected ? path(selected) : null)
     colorRegions()
-
-    municipalityPaths
-      .style('stroke', (d) => (d === selectedMunicipality ? 'var(--outline-color)' : null))
-      .style('stroke-width', (d) => (d === selectedMunicipality ? SELECTED_STROKE : null))
-      .filter((d) => d === selectedMunicipality)
-      .raise()
 
     districtPoles.update({ isVisible: () => !districtName })
     municipalityPoles.update({
@@ -506,6 +495,18 @@ function drawRegions(parent, features, { path, onClick, onHover }) {
     .on('mouseleave', () => onHover(null))
 
   return regions
+}
+
+// Border of one region (set later), in the focus color
+function drawFocusOutline(parent, width) {
+  return parent
+    .append('path')
+    .attr('fill', 'none')
+    .style('stroke', 'var(--map-focus-color)')
+    .attr('stroke-width', width)
+    .attr('stroke-linejoin', 'round')
+    .attr('vector-effect', 'non-scaling-stroke')
+    .attr('pointer-events', 'none')
 }
 
 function drawOutline(parent, d) {

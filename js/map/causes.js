@@ -2,7 +2,7 @@ import { initOptionList } from './options.js'
 import { setTooltip } from './tooltip.js'
 
 // One color per cause, in order of frequency --- first to five
-const CAUSE_COLORS = ['#d32f2f', '#7b1fa2', '#ec407a', '#283593', '#00838f']
+const CAUSE_COLORS = ['#EFE6F2', '#DECCE5', '#BD99CA', '#9C66AF', '#7B3294']
 export const ALL_CAUSES = 'all'
 const ALL_CAUSES_LABEL = 'Todas as causas'
 
@@ -55,7 +55,7 @@ export function causeColor(causes, cause) {
 
 function allColors(causes) {
   const step = 100 / causes.length
-  return `linear-gradient(${causes
+  return `linear-gradient(to right, ${causes
     .map((cause, i) => `${causeColor(causes, cause)} ${i * step}% ${(i + 1) * step}%`)
     .join(', ')})`
 }

@@ -17,6 +17,9 @@ const ICON_HEIGHT = 30
 const VALUE_SIZE = 5 // ~10px on screen
 const VALUE_GAP = 1
 const ZERO_SIZE = 4.5 // value 0, on the ground
+// Every value is drawn at one size, a little larger than the room the poles keep for them
+// (the poles do not move; separateValues keeps them apart)
+const TEXT_SIZE = VALUE_SIZE * 1.15
 const ZERO_GAP = 3 // to the last pole
 const NARROW_FIT = 0.55
 const CHAR_WIDTH = 0.68 // width of a digit, in font sizes
@@ -46,8 +49,10 @@ export function drawPoles(
   {
     path,
     value,
-    reference = value,
-    scaleValue = reference,
+    scaleValue = value,
+    // `[{ value, scale }]`: the poles the arrangement must hold, each with its height scale (by default the
+    // current ones). The tallest of each pole, as a share of its scale, is arranged
+    references = () => [{ value, scale: scaleValue }],
     heightShare = () => 1, // tallest pole, × `maxHeight`
     maxHeight,
     viewZoom,
@@ -90,18 +95,20 @@ export function drawPoles(
   const pending = new Set(layers)
   let tightest = null // `sameWidth`: the tightest layer last time
 
-  const groups = parent
-    .append('g')
-    .attr('class', 'poles')
-    .attr('pointer-events', 'none')
-    .selectAll('g')
-    .data(items)
-    .join('g')
-
-  const poles = groups
-    .selectAll('g')
-    .data((d) => d.poles)
-    .join('g')
+  // The numbers in a layer of their own, above every pole: a number is never hidden by another group's poles
+  const container = parent.append('g').attr('class', 'poles').attr('pointer-events', 'none')
+  const groupsIn = (className) =>
+    container.append('g').attr('class', className).selectAll('g').data(items).join('g')
+  const poleGroups = groupsIn('pole-groups')
+  const valueGroups = groupsIn('values')
+  const groups = d3.selectAll([...poleGroups.nodes(), ...valueGroups.nodes()]) // both, for position and focus
+  const polesIn = (groupsOf) =>
+    groupsOf
+      .selectAll('g')
+      .data((d) => d.poles)
+      .join('g')
+  const poles = polesIn(poleGroups)
+  const values = polesIn(valueGroups)
 
   poles.append('ellipse').style('fill', 'var(--pole-shadow-color)')
 
@@ -156,9 +163,7 @@ export function drawPoles(
       const d = itemOf.get(feature)
       arrangePending(layers.filter((layerItems) => layerItems.includes(d)))
       const shown = d.poles.filter((p) => isShownIn(p, shownTypes))
-      const top = d3.min(shown, (p) =>
-        Math.min(-heightOf(p), p.valueY - VALUE_SIZE * (p.valueScale ?? 1) * TEXT_ASCENT),
-      )
+      const top = d3.min(shown, (p) => Math.min(-heightOf(p), p.valueY - TEXT_SIZE * TEXT_ASCENT))
       return { base: d.base, top: (top ?? 0) * PX_PER_UNIT }
     },
     update({ isVisible: visible, selected = null }) {
@@ -174,28 +179,55 @@ export function drawPoles(
   }
 
   // Heights from 0 to the highest `scaleValue` (of all voltage types: none taller than `maxHeight`). The widths and
-  // the map fit use the `reference` values. `arrange: false`: arrange only when needed
+  // the map fit use the `references`. `arrange: false`: arrange only when needed
   function setValues({ arrange = true } = {}) {
     for (const d of items)
       for (const p of d.poles) {
         p.value = value(d.feature, p.bars)
         p.label = Number.isFinite(p.value) ? formatShort(p.value) : ''
-        p.reference = reference(d.feature, p.bars)
         p.scaleValue = scaleValue(d.feature, p.bars)
       }
-    const highest = (groups) => d3.max(groups, (d) => d3.max(d.poles, (p) => p.scaleValue)) || 1
-    // `scaleByLayer`: each layer (district) up to its own highest value; otherwise all up to the highest one
-    const unit = unitHeight()
-    // With `unitHeight`: the value that would be `maxHeight` tall
-    const scaleMax = unit ? (heightShare() * maxHeight) / unit : scaleByLayer ? null : highest(items)
-    for (const layerItems of layers) {
-      const max = scaleMax ?? highest(layerItems)
-      for (const d of layerItems) d.scaleMax = max
-    }
+    const scaleMax = maxScales((d, p) => p.scaleValue)
+    for (const d of items) d.scaleMax = scaleMax.get(d)
+    setReferences()
     poleUnit = (heightShare() * maxHeight) / PX_PER_UNIT
     for (const layerItems of layers) pending.add(layerItems)
     if (arrange && isVisible)
       arrangePending(layers.filter((layerItems) => layerItems.some((d) => isVisible(d.feature))))
+  }
+
+  // Value that is `maxHeight` tall in each group: with `unitHeight`, fixed; with `scaleByLayer`, the highest of
+  // its layer (district); otherwise the highest of all
+  function maxScales(scaleOf) {
+    const highest = (groups) => d3.max(groups, (d) => d3.max(d.poles, (p) => scaleOf(d, p))) || 1
+    const unit = unitHeight()
+    const all = unit ? (heightShare() * maxHeight) / unit : scaleByLayer ? null : highest(items)
+    return new Map(
+      layers.flatMap((layerItems) => {
+        const max = all ?? highest(layerItems)
+        return layerItems.map((d) => [d, max])
+      }),
+    )
+  }
+
+  // Each pole's tallest reference, as a share of its scale (`referenceShare`), and its number (`referenceLabel`)
+  function setReferences() {
+    for (const d of items)
+      for (const p of d.poles) Object.assign(p, { referenceShare: NaN, referenceLabel: '' })
+    for (const set of references()) {
+      const poles = items.flatMap((d) => d.poles)
+      const referenceValues = new Map(poles.map((p) => [p, set.value(p.item.feature, p.bars)]))
+      const scales = new Map(poles.map((p) => [p, set.scale(p.item.feature, p.bars)]))
+      const max = maxScales((d, p) => scales.get(p))
+      for (const p of poles) {
+        const v = referenceValues.get(p)
+        const share = v / max.get(p.item)
+        if (Number.isFinite(v) && !(share <= p.referenceShare)) {
+          p.referenceShare = share
+          p.referenceLabel = formatShort(v)
+        }
+      }
+    }
   }
 
   // Arranges and draws the `wanted` layers not yet arranged
@@ -223,15 +255,16 @@ export function drawPoles(
       }
     }
     // Back (north) ones first
-    groups.sort((a, b) => (a.base?.[1] ?? 0) - (b.base?.[1] ?? 0))
+    for (const groupsOf of [poleGroups, valueGroups])
+      groupsOf.sort((a, b) => (a.base?.[1] ?? 0) - (b.base?.[1] ?? 0))
     placeGroups()
     const arranged = new Set(todo.flat())
-    draw(poles.filter((p) => arranged.has(p.item)))
+    draw((p) => arranged.has(p.item))
   }
 
-  // Arranges a layer. Everything is placed with the `reference` values (the highest of both durations), so the
-  // width and the positions of the groups and poles do not change with the duration; only the shown voltage
-  // types count. Keeps the largest width that fits, up to `maxWidth` → that width
+  // Arranges a layer. Everything is placed with the `references` (each year, the highest of both durations), so
+  // the width and the positions of the groups and poles do not change with the years or the duration; only the
+  // shown voltage types count. Keeps the largest width that fits, up to `maxWidth` → that width
   function arrange(layerItems, maxWidth = Infinity) {
     const { settings, viewKey, keyOf } = settingsOf(layerItems)
     const { zoom } = settings
@@ -281,7 +314,7 @@ export function drawPoles(
       d.poles
         .filter((p) => isShownIn(p, shownTypes) && p.label)
         .map((p) => {
-          const size = p.value === 0 ? ZERO_SIZE * p.labelScale : VALUE_SIZE * p.valueScale
+          const size = TEXT_SIZE
           const scale = d.mapScale // drawing units → map
           return {
             p,
@@ -319,16 +352,16 @@ export function drawPoles(
     return withReference([d], () => layoutGroup(d, fit, option, POLE_TYPES).extent)
   }
 
-  // Runs `fn` with the `reference` values in place of the current ones → its result
+  // Runs `fn` with the references (their share of a scale of 1) in place of the current values → its result
   function withReference(layerItems, fn) {
     const poles = layerItems.flatMap((d) => d.poles)
     const current = poles.map(({ value, label }) => ({ value, label }))
-    for (const p of poles) {
-      p.value = p.reference
-      p.label = Number.isFinite(p.value) ? formatShort(p.value) : ''
-    }
+    const scales = layerItems.map((d) => d.scaleMax)
+    for (const p of poles) Object.assign(p, { value: p.referenceShare, label: p.referenceLabel })
+    for (const d of layerItems) d.scaleMax = 1
     const result = fn()
     poles.forEach((p, i) => Object.assign(p, current[i]))
+    layerItems.forEach((d, i) => (d.scaleMax = scales[i]))
     return result
   }
 
@@ -361,23 +394,28 @@ export function drawPoles(
       )
   }
 
-  function draw(poles) {
-    poles.selectAll('.glyph').remove()
+  // Draws the poles that pass `isIncluded`, and their numbers
+  function draw(isIncluded) {
+    const drawn = poles.filter(isIncluded)
+    const numbers = values.filter(isIncluded)
+    drawn.selectAll('.glyph').remove()
+    numbers.selectAll('.value').remove()
     // White outline, visible over light and dark terrain
-    drawGlyph(poles, heightOf)
+    drawGlyph(drawn, heightOf)
       .style('fill', 'var(--secondary-color)')
       .attr('vector-effect', 'non-scaling-stroke')
-    drawGlyph(poles, heightOf).style('fill', (p) => `var(--type-${p.bars}-color)`)
-    drawValue(poles)
+    drawGlyph(drawn, heightOf).style('fill', (p) => `var(--type-${p.bars}-color)`)
+    drawValue(numbers)
     // Value 0: no pole and no shadow
-    poles
+    drawn
       .select('ellipse')
       .attr('rx', (p) => 4 * p.poleScale)
       .attr('ry', (p) => 1.5 * p.poleScale)
       .attr('display', (p) => (heightOf(p) > 0 ? null : 'none'))
-    poles
-      .attr('display', (p) => (isShownIn(p, shownTypes) ? null : 'none'))
-      .attr('transform', (p) => `translate(${p.x}, 0)`)
+    for (const selection of [drawn, numbers])
+      selection
+        .attr('display', (p) => (isShownIn(p, shownTypes) ? null : 'none'))
+        .attr('transform', (p) => `translate(${p.x}, 0)`)
   }
 
   // Poles side by side, each value right above its own pole; zeros lie on the ground, to the right. Centered on
@@ -569,18 +607,14 @@ function drawGlyph(poles, heightOf) {
 }
 
 // Value of each pole (and the zeros on the ground)
-function drawValue(poles) {
-  poles
-    .append('g')
-    .attr('class', 'glyph')
+function drawValue(values) {
+  values
     .append('text')
     .attr('class', 'value')
     .attr('text-anchor', 'middle')
     .attr('x', (p) => p.valueDx ?? 0)
     .attr('y', (p) => p.valueY)
-    .attr('font-size', (p) =>
-      p.value === 0 ? ZERO_SIZE * p.labelScale : VALUE_SIZE * p.valueScale,
-    )
+    .attr('font-size', TEXT_SIZE)
     .attr('font-weight', (p) => (p.value === 0 ? 'normal' : 'bold'))
     .attr('fill', (p) => (p.value === 0 ? 'var(--muted-color)' : 'var(--number-color)'))
     .attr('paint-order', 'stroke')

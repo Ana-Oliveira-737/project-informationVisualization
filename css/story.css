@@ -1,0 +1,461 @@
+/* Story: base, shared cards and the stage that the scroll moves */
+.story {
+  --energy-color: var(--accent-color);
+  --fault-color: var(--accent-color);
+  --cable-off-color: var(--muted-color);
+
+  &,
+  & * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* Cards: same look as the map's panels */
+  & :is(.card, .popup, .totals) {
+    background: var(--secondary-color);
+    border: var(--card-border);
+    border-radius: var(--card-radius);
+    box-shadow: var(--card-shadow);
+  }
+
+  /* Shown only in their part of the scroll (class `visible`) */
+  & :is(.popup, .totals) {
+    opacity: 0;
+    pointer-events: none;
+
+    &.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+
+  & h2 {
+    font-size: calc(var(--heading-font-size) * var(--panel-scale));
+    font-weight: 700;
+    line-height: var(--tight-line-height);
+  }
+}
+
+body {
+  overflow-x: clip;
+}
+
+#scroll-track {
+  position: relative;
+  height: 1250vh;
+}
+
+#stage {
+  position: sticky;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--background-color);
+  opacity: 0;
+  transition: opacity 0.5s ease;
+
+  .ready & {
+    opacity: 1;
+  }
+}
+
+#scene {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#bg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  transform-origin: 0 0;
+  will-change: transform;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Title screen, while the page is at the top */
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  isolation: isolate;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition:
+    opacity 0.4s ease,
+    transform 0.4s ease;
+
+  &.visible {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* Darker at the top and bottom, so the white scroll cue reads */
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(
+      180deg,
+      rgb(0 0 0 / 0.14),
+      transparent 34%,
+      rgb(0 0 0 / 0.2)
+    );
+  }
+
+  & .card {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: min(960px, calc(100% - 40px));
+    padding: clamp(24px, 5vw, 48px);
+    text-align: center;
+    background: color-mix(in srgb, var(--secondary-color) 92%, transparent);
+    backdrop-filter: blur(4px);
+    transform: translate(-50%, -50%);
+  }
+
+  & h1 {
+    margin-bottom: 12px;
+    font-size: clamp(2rem, 4.5vw, 3.5rem);
+    font-weight: 800;
+    line-height: 1.1;
+  }
+
+  & p {
+    font-size: clamp(0.9rem, 1.4vw, 1.15rem);
+    color: var(--muted-color);
+  }
+
+  /* Authors, below the subtitle */
+  & .byline {
+    margin-top: 20px;
+    font-size: var(--small-font-size);
+    font-weight: 600;
+    color: var(--text-color);
+  }
+}
+
+.scroll-cue {
+  position: absolute;
+  bottom: 72px;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--secondary-color);
+  transform: translateX(-50%);
+
+  & span {
+    font-size: 0.92rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+
+  & svg {
+    animation: bounce 1.5s infinite ease-in-out;
+  }
+}
+
+@keyframes bounce {
+  50% {
+    transform: translateY(8px);
+  }
+}
+
+/* Scene: energy along the cables, poles and the fault */
+#scene {
+  & .energy {
+    fill: none;
+    stroke: var(--energy-color);
+    stroke-width: 8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  & .pole {
+    opacity: 0;
+    transition: opacity 0.45s ease-out;
+
+    &.visible {
+      opacity: 1;
+    }
+  }
+}
+
+#fault-marker {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+
+  &.visible {
+    opacity: 1;
+  }
+
+  & .line {
+    fill: none;
+    stroke: var(--cable-off-color);
+    stroke-width: 5;
+    stroke-dasharray: 10 10;
+    stroke-linecap: round;
+    filter: drop-shadow(0 0 0.5px var(--text-color));
+  }
+
+  & .ring {
+    fill: none;
+    stroke: var(--fault-color);
+    stroke-width: 4;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: fault-pulse 1.4s infinite ease-out;
+  }
+
+  & .core {
+    fill: var(--fault-color);
+  }
+}
+
+@keyframes fault-pulse {
+  from {
+    transform: scale(0.7);
+    opacity: 0.95;
+  }
+
+  to {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+/* Popups of each part of the story (high, medium and low voltage, fault) */
+.popup {
+  position: fixed;
+  top: 50%;
+  z-index: 10;
+  width: min(360px, 88vw);
+  padding: var(--card-padding-y) var(--card-padding-x);
+  transform: translateY(-50%) scale(0.96);
+  transition:
+    opacity 0.35s ease,
+    transform 0.35s ease,
+    top 0.5s ease;
+
+  &.visible {
+    transform: translateY(-50%);
+  }
+
+  &.left {
+    left: 6vw;
+  }
+
+  &.right {
+    right: 6vw;
+  }
+
+  &.fault {
+    right: 6dvh;
+
+    /* Above the chart at the end */
+    .show-chart & {
+      top: 30%;
+    }
+  }
+
+  & header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: var(--card-title-gap);
+  }
+
+  & img {
+    width: 28px;
+    height: 36px;
+    object-fit: contain;
+  }
+
+  & p {
+    font-size: calc(var(--panel-font-size) * var(--panel-scale));
+    line-height: var(--small-line-height);
+    color: var(--muted-color);
+  }
+
+  /* Small screens: at the bottom, centered */
+  @media (max-width: 768px) {
+    &.left,
+    &.right,
+    &.fault {
+      top: auto;
+      right: auto;
+      bottom: 24px;
+      left: 50%;
+      transform: translate(-50%, 10px);
+    }
+
+    &.visible {
+      transform: translateX(-50%);
+    }
+
+    .show-chart &.fault {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+}
+
+/* Chart at the end: interruptions per year, with the way into the data visualization */
+.totals {
+  position: fixed;
+  bottom: 4vh;
+  left: 50%;
+  z-index: 10;
+  width: min(700px, 90vw);
+  padding: 28px 44px 18px;
+  transform: translate(-50%, 24px);
+  transition:
+    opacity 0.4s ease,
+    transform 0.5s ease;
+
+  &.visible {
+    transform: translateX(-50%);
+  }
+
+  & h2 {
+    margin-bottom: 8px;
+  }
+
+  & .bars {
+    --year-space: 34px; /* room for the years */
+    display: flex;
+    align-items: flex-end;
+    height: min(26vh, 240px);
+    margin-top: 10px;
+    padding-bottom: var(--year-space);
+  }
+
+  & .column {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    height: 100%;
+  }
+
+  & .bar {
+    width: 28px;
+    height: 0;
+    border-radius: 4px 4px 0 0;
+    background: var(--energy-color);
+    transition: height 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  & :is(.value, .year) {
+    font-size: var(--small-font-size);
+    color: var(--muted-color);
+    white-space: nowrap;
+  }
+
+  /* Shown once the bars have grown */
+  & .value {
+    margin-bottom: 4px;
+    line-height: 1;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+  }
+
+  &.visible .value {
+    opacity: 1;
+    transition-delay: 0.8s;
+  }
+
+  & .year {
+    position: absolute;
+    bottom: -30px;
+  }
+
+  @media (max-width: 768px) {
+    padding: 18px 16px 12px;
+
+    & .bar {
+      width: 12px;
+    }
+
+    & .year {
+      font-size: 0.7rem;
+    }
+  }
+}
+
+/* Way into the data visualization: a pill like the map's buttons, in the accent color */
+/* Data source and authors, below the button */
+.credits {
+  margin-top: 12px;
+  font-size: 0.8rem;
+  color: var(--muted-color);
+  text-align: center;
+}
+
+.explore {
+  display: block;
+  width: min(180px, 85vw);
+  margin: 12px auto 0;
+  padding: 12px 18px;
+  border-radius: var(--pill-radius);
+  background: var(--accent-color);
+  color: var(--accent-text-color);
+  font-weight: 700;
+  line-height: var(--pill-line-height);
+  text-align: center;
+  text-decoration: none;
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 0.9s ease,
+    transform 0.9s ease;
+
+  .visible > & {
+    opacity: 1;
+    transform: none;
+  }
+
+  &:hover {
+    filter: brightness(0.94);
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--outline-color);
+    outline-offset: 3px;
+  }
+}
+
+/* Data visualization: the whole window over the story, hidden until "Explorar os dados" */
+.map-view {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  background-color: var(--background-color);
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.map-open {
+  overflow: hidden;
+
+  & .map-view {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}

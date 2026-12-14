@@ -1,4 +1,4 @@
-const DATA_URL = 'portugal.json' // CAOP
+const DATA_URL = 'data/portugal.json' // CAOP
 const DENSITY_URL = 'data/densidade.json' // INE
 
 export async function loadData() {
@@ -14,6 +14,12 @@ export async function loadData() {
   const country = mergedFeature(topo, geometries)
 
   return { municipalities, districts, country, density }
+}
+
+// Municipalities without their shapes (code in `id`, name in `properties`): enough to link the E-Redes data
+export async function loadMunicipalityList() {
+  const topo = await d3.json(DATA_URL)
+  return topo.objects.concelhos.geometries
 }
 
 function mergedFeature(topo, geometries, properties = {}) {

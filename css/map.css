@@ -1,11 +1,5 @@
-html,
 body {
-  height: 100%;
   margin: 0;
-  overflow: hidden;
-}
-
-body {
   font-family: 'Source Sans 3', sans-serif;
   color: var(--text-color);
   background-color: var(--background-color);
@@ -81,7 +75,7 @@ ul {
   }
 
   &[aria-pressed='true'] {
-    border-color: var(--outline-color);
+    border-color: var(--accent-color);
     color: var(--text-color);
     cursor: default;
   }
@@ -107,10 +101,11 @@ ul {
   width: 350px;
   height: calc((100vh - 2 * var(--margin)) / var(--panel-scale));
   box-sizing: border-box;
-  zoom: var(--panel-scale);
+  --zoom: var(--panel-scale);
+  zoom: var(--zoom);
 
   /* While measuring (main.js): each card at its own height */
-  &.natural > .panel:last-child {
+  &.natural > .causes-card {
     flex: none;
 
     & .options {
@@ -118,12 +113,12 @@ ul {
     }
   }
 
-  /* The last panel (causes) fills the remaining height (the scale makes it all fit) */
+  /* The causes panel fills the remaining height (the scale makes it all fit) */
   & > .panel {
     flex: none;
   }
 
-  & > .panel:last-child {
+  & > .causes-card {
     flex: auto;
     display: flex;
     flex-direction: column;
@@ -131,7 +126,7 @@ ul {
 
     & .options {
       min-height: 0;
-      overflow-y: auto;
+      overflow: hidden;
     }
   }
 
@@ -167,11 +162,11 @@ ul {
   }
 }
 
-/* Cards */
+/* Cards: radius as on the story's cards, on screen */
 .panel {
   padding: 8px;
   border: var(--card-border);
-  border-radius: var(--card-radius);
+  border-radius: calc(var(--card-radius) / var(--zoom, 1));
   box-shadow: var(--card-shadow);
   background: var(--secondary-color);
   font-size: var(--panel-font-size);
@@ -182,9 +177,12 @@ ul {
 .layer-toggle {
   display: flex;
   align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  text-align: left;
   gap: var(--row-gap);
   padding: 6px 10px;
-  border-radius: var(--item-radius);
+  border-radius: calc(var(--item-radius) / var(--zoom, 1));
   white-space: nowrap;
   cursor: pointer;
 
@@ -212,8 +210,10 @@ ul {
   /* Duration color scale (faded when the map shows the causes) */
   & .icon.scale {
     box-sizing: border-box;
-    height: 14px;
-    border: 1px solid var(--text-color);
+    width: var(--swatch-width);
+    height: var(--swatch-height);
+    border: var(--swatch-border);
+    border-radius: var(--pill-radius);
 
     .inactive-scale & {
       opacity: var(--faded-opacity);
@@ -243,11 +243,6 @@ ul {
   &.missing .text > :first-child {
     opacity: var(--faded-opacity);
   }
-}
-
-.layer-toggle {
-  width: 100%;
-  text-align: left;
 }
 
 /* Icons: density dots and poles */
@@ -287,13 +282,16 @@ ul {
 
   & .all {
     border-bottom: var(--card-border);
-    border-radius: var(--item-radius) var(--item-radius) 0 0;
+    border-radius: calc(var(--item-radius) / var(--zoom, 1)) calc(var(--item-radius) / var(--zoom, 1)) 0 0;
   }
 
+  /* Swatch like those of the duration scales */
   & .icon {
-    width: 12px;
-    height: 20px;
-    margin: 0 8px;
+    box-sizing: border-box;
+    width: var(--swatch-width);
+    height: var(--swatch-height);
+    border: var(--swatch-border);
+    border-radius: var(--pill-radius);
     background: var(--cause-color);
   }
 
@@ -320,28 +318,36 @@ ul {
   & .icon {
     flex: none;
     box-sizing: border-box;
-    width: 28px;
-    height: 14px;
-    border: 1px solid var(--text-color);
+    width: var(--swatch-width);
+    height: var(--swatch-height);
+    border: var(--swatch-border);
+    border-radius: var(--pill-radius);
     background: var(--no-cause-color);
   }
 }
 
-/* Popup: indicator on the left, value on the right. Same width and padding as the side panel cards */
+/* Popup: indicator on the left, value on the right. Padding and title as the story's popups, on screen */
 .info {
-  zoom: var(--info-scale, var(--panel-scale));
+  --zoom: var(--panel-scale);
+  zoom: var(--zoom);
   box-sizing: border-box;
   width: 420px;
   height: fit-content;
-  padding: 12px 18px 14px;
-  border-radius: var(--card-radius);
+  overflow: hidden;
+
+  /* Smaller only when it does not fit (main.js): the popup keeps its size */
+  & .body {
+    --zoom: calc(var(--panel-scale) * var(--body-scale, 1));
+    zoom: var(--body-scale, 1);
+  }
+  padding: calc(var(--card-padding-y) / var(--zoom)) calc(var(--card-padding-x) / var(--zoom));
   font-size: 1rem;
   /* Its indicators can be chosen (the anchor lets the mouse through) */
   pointer-events: auto;
 
   /* Like the titles of the other cards */
   & h3 {
-    margin: 0 2px 0;
+    margin: 0 0 calc(var(--card-title-gap) / var(--zoom));
     font-size: var(--heading-font-size);
     line-height: var(--tight-line-height);
   }
@@ -362,7 +368,7 @@ ul {
       align-items: center;
       gap: var(--row-gap);
       padding: 5px 10px;
-      border-radius: var(--item-radius);
+      border-radius: calc(var(--item-radius) / var(--zoom, 1));
 
       & + li {
         margin-top: var(--row-spacing);
@@ -372,11 +378,6 @@ ul {
     /* Indicators shown by the poles: like the panel options */
     & [role='option'] {
       cursor: pointer;
-
-      /* Room for the selected underline above the subtitle (in every row, so none moves) */
-      & .title {
-        margin-bottom: 6px;
-      }
 
       &:hover {
         background: var(--hover-color);
@@ -415,6 +416,8 @@ ul {
   & .text {
     display: flex;
     flex-direction: column;
+    /* Room for the selected underline above the subtitle (in every row, so none moves) */
+    gap: 6px;
     min-width: 0;
   }
 
@@ -498,15 +501,16 @@ ul {
   z-index: 10;
   width: max-content;
   max-width: 320px;
-  padding: 10px 14px;
-  border-radius: 14px;
+  padding: var(--card-padding-y) var(--card-padding-x);
 
   & h2 {
     font-size: var(--heading-font-size);
   }
 
   & h3 {
-    font-size: 1.2rem;
+    margin: 0 0 var(--card-title-gap);
+    font-size: calc(var(--heading-font-size) * var(--panel-scale));
+    line-height: var(--tight-line-height);
   }
 
   & .kind {
@@ -539,7 +543,8 @@ ul {
   width: fit-content;
   margin-inline: auto;
   z-index: 1;
-  zoom: var(--timeline-scale, var(--panel-scale));
+  --zoom: var(--timeline-scale, var(--panel-scale));
+  zoom: var(--zoom);
 
   display: flex;
   align-items: stretch;
@@ -586,7 +591,7 @@ ul {
     align-items: center;
     gap: 4px;
     padding: 4px 6px 2px;
-    border-radius: var(--item-radius);
+    border-radius: calc(var(--item-radius) / var(--zoom, 1));
 
     &:hover {
       background: var(--hover-color);
@@ -602,7 +607,7 @@ ul {
       }
 
       & .bar {
-        background: var(--type-1-color);
+        background: var(--accent-color);
       }
     }
 
@@ -612,11 +617,11 @@ ul {
 
     &:not(.selected) {
       & .bar {
-        background: color-mix(in srgb, var(--type-1-color) 35%, var(--secondary-color));
+        background: color-mix(in srgb, var(--accent-color) 35%, var(--secondary-color));
       }
 
       & .value {
-        color: #9e9e9e;
+        color: color-mix(in srgb, var(--muted-color) 60%, var(--secondary-color));
       }
     }
   }
@@ -645,15 +650,9 @@ ul {
     width: 28px;
     height: 0;
     border-radius: 4px 4px 0 0;
-    background: var(--type-1-color);
+    background: var(--accent-color);
     transition: height 0.4s;
   }
-}
-
-/* Region under the mouse: outlined like a hovered button */
-#chart [cursor='pointer'] > path:hover {
-  stroke: var(--outline-color);
-  stroke-width: 2px;
 }
 
 /* Regions out of focus: no values */

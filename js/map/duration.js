@@ -5,12 +5,12 @@ const DURATIONS = {
     label: "Duração breve", 
     detail: "de 0 a 3 minutos", 
     note: "Sem dados em baixa tensão", 
-    interpolator: d3.interpolateRgbBasis(["#EBF8F6", "#D7F0ED", "#AFE1DB", "#87D2C9", "#5EC2B7"]), 
+    interpolator: d3.interpolateRgbBasis(["#EEF2F5", "#DDE6ED", "#C8D8E4", "#B1C8D9", "#98B7CE"]), 
     domain: [0, 3] },
   long: { 
     label: "Duração longa", 
     detail: "mais de 3 minutos", 
-    interpolator: d3.interpolateRgbBasis(["#EAC0C0", "#E5B0B0", "#D58080", "#CB6060", "#C04040"]), 
+    interpolator: d3.interpolateRgbBasis(["#F7E9E2", "#EFD0C3", "#E3AE9B", "#D48B74", "#C26B52"]), 
     domain: [3, 648] },
 };
 

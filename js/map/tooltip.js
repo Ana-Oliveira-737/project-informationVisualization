@@ -15,6 +15,21 @@ export function setTooltip(selection, content) {
     .on('mouseleave.tooltip', hide)
 }
 
+function show(event, info) {
+  if (!info) return hide()
+  card ??= d3
+    .select('body')
+    .append('div')
+    .attr('class', 'panel info-panel tooltip')
+    .attr('role', 'tooltip')
+  card.selectChildren().remove()
+  if (info.kind) card.append('p').attr('class', 'info-kind').text(info.kind)
+  card.append('h3').text(info.title)
+  drawRows(card, info.rows)
+  card.property('hidden', false)
+  place(event)
+}
+
 // Above and right of the cursor; if it does not fit, on the other side
 function place(event) {
   const tip = card?.node()

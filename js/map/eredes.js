@@ -75,10 +75,19 @@ export async function loadEredes(municipalities) {
     .filter(Number.isFinite)
     .sort(d3.ascending)
 
-  return { years, frequency, frequencies, duration, causesOf, topCauses }
+  return { years, frequency, frequencies, yearFrequency, duration, causesOf, topCauses }
 
   function frequencies(id, year, poleType, durationType) {
     return valuesOf(FREQUENCY_COLUMN[durationType], id, year, poleType)
+  }
+
+  // Frequencies of the municipalities (one per RQS zone and pole type) in a year, combined by `combine`
+  // (d3.sum: total, d3.mean: mean); NaN without data. Used by the timeline and the story's chart
+  function yearFrequency(ids, year, poleTypes, durationType, combine) {
+    const values = ids.flatMap((id) =>
+      poleTypes.flatMap((type) => frequencies(id, year, type, durationType)),
+    )
+    return values.length ? combine(values) : NaN
   }
 
   // Sum of the zones; NaN without data

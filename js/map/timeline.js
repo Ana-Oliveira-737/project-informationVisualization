@@ -1,4 +1,3 @@
-import { setTooltip } from './tooltip.js'
 
 const ALL = 'all'
 const ALL_LABEL = 'Tudo'
@@ -18,6 +17,7 @@ export function initTimeline(container, { years, onChange, onModeChange }) {
   let selected = new Set([years[0]])
   let beforeAll = null // years chosen before clicking "Tudo"
   let values = new Map() // year → value
+  let extent = [NaN, NaN] // of the color and weight scale
   const activeYears = () => years.filter((year) => selected.has(year))
   const allSelected = () => selected.size === years.length
 
@@ -105,7 +105,7 @@ export function initTimeline(container, { years, onChange, onModeChange }) {
   // Unchosen years: color and weight by value
   function showScale() {
     const shown = years.filter((year) => !selected.has(year) && Number.isFinite(values.get(year)))
-    const [min, max] = d3.extent(years, (year) => values.get(year))
+    const [min, max] = extent
     const position = (year) => (max > min ? (values.get(year) - min) / (max - min) : 1)
     labels
       .style('color', (d) => (shown.includes(d) ? LABEL_COLOR(position(d)) : null))
@@ -114,21 +114,15 @@ export function initTimeline(container, { years, onChange, onModeChange }) {
       )
   }
 
-  // `valueOf(year)`: bar height; `format`: tooltip value; `formatShort`: value above the bar
-  function setBars(valueOf, format, formatShort) {
+  // `valueOf(year)`: bar height; `formatShort`: value above the bar; `scaleValues`: values that set the color and
+  // weight scale (by default, those of the bars)
+  function setBars(valueOf, formatShort, scaleValues) {
     values = new Map(years.map((year) => [year, valueOf(year)]))
+    extent = d3.extent(scaleValues ?? values.values())
     const height = d3.scaleLinear([0, d3.max(values.values()) || 1], [0, 1])
     const hasValue = (d) => d !== ALL && Number.isFinite(values.get(d))
     bars.style('height', (d) =>
       hasValue(d) ? `calc((100% - ${VALUE_SPACE}) * ${height(values.get(d))})` : 0,
-    )
-    setTooltip(
-      buttons.filter((d) => d !== ALL),
-      (year) => ({
-        kind: selected.has(year) ? 'Ano escolhido' : 'Ano não escolhido',
-        title: year,
-        rows: [{ title: mode.label, value: format(values.get(year)) }],
-      }),
     )
     barValues.text((d) => (hasValue(d) ? formatShort(values.get(d)) : ''))
     showScale()

@@ -1,80 +1,203 @@
 <!doctype html>
-<html lang="en-EN">
+<html lang="pt-PT">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Interrupções de eletricidade em Portugal</title>
+    <meta name="author" content="Ana Sofia Oliveira, Mariana Artur" />
+    <title>Pontos Críticos e Falhas de Energia</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <link rel="stylesheet" href="css/root.css" />
+    <link rel="stylesheet" href="css/map.css" />
+    <link rel="stylesheet" href="css/story.css" />
+
+    <link rel="preload" as="image" href="assets/images/background.webp" />
     <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
     <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
-    <link rel="stylesheet" href="root.css" />
-    <link rel="stylesheet" href="index.css" />
+    <script type="module" src="js/main.js"></script>
   </head>
 
   <body>
-    <div class="info-anchor">
-      <aside class="panel info" id="info" aria-live="polite">
-        <h3></h3>
-        <div class="body"></div>
-      </aside>
-    </div>
+    <main>
+      <!-- Story: scrolling draws the energy along the cable -->
+      <section class="story" aria-label="História">
+        <section class="intro visible" id="intro" aria-label="Introdução">
+          <div class="card">
+            <h1>Pontos Críticos e Falhas de Energia</h1>
+            <p>
+              Onde se concentram as interrupções entre alta, média e baixa tensão e qual o seu impacto
+            </p>
+            <p class="byline">Ana Sofia Oliveira e Mariana Artur</p>
+          </div>
 
-    <aside class="side-panel">
-      <div class="panel">
-        <h3 class="title" id="voltageTitle">Tipo de tensão</h3>
-        <p class="legend" id="poleLegend">
-          Número em cada poste correspondente ao número de interrupções por cliente
-        </p>
-        <ul class="options" id="voltageType" role="listbox" aria-labelledby="voltageTitle"></ul>
-      </div>
-      <div class="panel">
-        <div class="header">
-          <h3 class="title" id="durationTitle">Duração das interrupções</h3>
-          <button class="map-toggle" type="button" tabindex="-1" data-mode="interruptions">
-            Ver no mapa
-          </button>
+          <div class="scroll-cue" aria-hidden="true">
+            <span>Faça scroll para explorar</span>
+            <svg
+              viewBox="0 0 24 24"
+              width="24"
+              height="24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <line x1="12" y1="4" x2="12" y2="19" />
+              <polyline points="6 13 12 19 18 13" />
+            </svg>
+          </div>
+        </section>
+
+        <div id="scroll-track">
+          <div id="stage">
+            <img id="bg" src="assets/images/background.webp" alt="" decoding="async" />
+            <svg
+              id="scene"
+              viewBox="0 0 1200 720"
+              preserveAspectRatio="xMidYMid slice"
+              aria-label="Percurso da energia elétrica"
+            >
+              <path id="cable-energy" class="energy" />
+              <g id="layer-branches"></g>
+              <g id="layer-poles"></g>
+              <g id="fault-marker">
+                <path class="line" />
+                <path class="line" />
+                <path class="line" />
+                <circle class="ring" r="24" />
+                <circle class="core" r="9" />
+              </g>
+            </svg>
+
+            <aside class="popup right" id="popup-high">
+              <header>
+                <img src="assets/images/highVoltage.svg" alt="Ícone Alta Tensão" />
+                <h2>Alta Tensão</h2>
+              </header>
+              <p>
+                A energia é transportada por grandes infraestruturas de longa distância até às zonas
+                de distribuição.
+              </p>
+            </aside>
+
+            <aside class="popup left" id="popup-medium">
+              <header>
+                <img src="assets/images/mediumVoltage.svg" alt="Ícone Média Tensão" />
+                <h2>Média Tensão</h2>
+              </header>
+              <p>
+                A rede ramifica-se para abastecer áreas industriais e aproximar a energia dos pontos
+                de consumo local.
+              </p>
+            </aside>
+
+            <aside class="popup right" id="popup-low">
+              <header>
+                <img src="assets/images/lowVoltage.svg" alt="Ícone Baixa Tensão" />
+                <h2>Baixa Tensão</h2>
+              </header>
+              <p>Última etapa da rede, levando eletricidade diretamente às ruas e casas.</p>
+            </aside>
+
+            <aside class="popup fault" id="popup-fault">
+              <header>
+                <h2>Interrupção de energia</h2>
+              </header>
+              <p>Uma falha num poste impede a energia de avançar e exige intervenção técnica.</p>
+            </aside>
+          </div>
         </div>
-        <ul class="options" id="durationType" role="listbox" aria-labelledby="durationTitle"></ul>
-      </div>
 
-      <div class="panel">
-        <h3 class="title">Densidade populacional</h3>
-        <button
-          class="layer-toggle"
-          id="densityToggle"
-          type="button"
-          tabindex="-1"
-          aria-pressed="true"
-        >
-          <span class="icon dots" aria-hidden="true"></span>
-          <span class="text">
-            <span>Densidade visível</span>
-            <span class="detail">1 ponto = 1 000 habitantes</span>
-            <span class="detail">Ponto mais escuro = concelho mais denso</span>
-          </span>
-        </button>
-      </div>
+        <aside class="totals" id="totals" inert>
+          <h2>Interrupções Totais por Ano:</h2>
+          <div
+            class="bars"
+            role="img"
+            aria-label="Gráfico de barras com o total de interrupções por ano"
+          ></div>
+          <a class="explore" href="#map">Explorar os dados</a>
+        </aside>
+      </section>
 
-      <div class="panel">
-        <div class="header">
-          <h3 class="title" id="causeTitle">Principais causas acidentais registadas</h3>
-          <button class="map-toggle" type="button" tabindex="-1" data-mode="causes">
-            Ver no mapa
-          </button>
+      <!-- Data visualization: loaded while the story is shown, opened by "Explorar os dados" -->
+      <section class="map-view" id="map" aria-label="Visualização dos dados" inert>
+        <div class="info-anchor">
+          <aside class="panel info" id="info" aria-live="polite">
+            <h3></h3>
+            <div class="body"></div>
+          </aside>
         </div>
-        <p class="legend">Total de concelhos afetados nos anos escolhidos</p>
-        <p class="legend hint" id="causesNote" hidden>Clica numa causa para a ver no mapa</p>
-        <ul class="options causes" id="causeType" role="listbox" aria-labelledby="causeTitle"></ul>
-        <p class="legend no-cause">
-          <span class="icon" aria-hidden="true"></span>
-          <span>Sem causa registada</span>
-        </p>
-        <p class="legend" id="causesEmpty" hidden>Sem causas registadas nos anos escolhidos</p>
-      </div>
-    </aside>
 
-    <div id="chart"></div>
-    <div class="panel" id="timeline"></div>
+        <aside class="side-panel">
+          <div class="panel">
+            <h3 class="title" id="voltageTitle">Tipo de tensão</h3>
+            <ul class="options" id="voltageType" role="listbox" aria-labelledby="voltageTitle"></ul>
+          </div>
+          <div class="panel">
+            <div class="header">
+              <h3 class="title" id="durationTitle">Duração das interrupções</h3>
+              <button class="map-toggle" type="button" tabindex="-1" data-mode="interruptions">
+                Ver no mapa
+              </button>
+            </div>
+            <ul
+              class="options"
+              id="durationType"
+              role="listbox"
+              aria-labelledby="durationTitle"
+            ></ul>
+          </div>
 
-    <script type="module" src="js/main.js"></script>
+          <div class="panel causes-card">
+            <div class="header">
+              <h3 class="title" id="causeTitle">Principais causas acidentais registadas</h3>
+              <button class="map-toggle" type="button" tabindex="-1" data-mode="causes">
+                Ver no mapa
+              </button>
+            </div>
+            <p class="legend">Total de concelhos afetados nos anos escolhidos</p>
+            <p class="legend hint" id="causesNote" hidden>Clica numa causa para a ver no mapa</p>
+            <ul
+              class="options causes"
+              id="causeType"
+              role="listbox"
+              aria-labelledby="causeTitle"
+            ></ul>
+            <p class="legend no-cause">
+              <span class="icon" aria-hidden="true"></span>
+              <span>Sem causa registada</span>
+            </p>
+            <p class="legend" id="causesEmpty" hidden>Sem causas registadas nos anos escolhidos</p>
+          </div>
+
+          <div class="panel">
+            <h3 class="title">Densidade populacional</h3>
+            <button
+              class="layer-toggle"
+              id="densityToggle"
+              type="button"
+              tabindex="-1"
+              aria-pressed="true"
+            >
+              <span class="icon dots" aria-hidden="true"></span>
+              <span class="text">
+                <span>Densidade visível</span>
+                <span class="detail">1 ponto = 1 000 habitantes</span>
+                <span class="detail">Ponto mais escuro = concelho mais denso</span>
+              </span>
+            </button>
+          </div>
+        </aside>
+
+        <div id="chart"></div>
+        <div class="panel" id="timeline"></div>
+      </section>
+    </main>
   </body>
 </html>

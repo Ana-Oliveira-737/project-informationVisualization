@@ -286,8 +286,8 @@ function updateTimeline() {
   const combine = timeline.mode() === 'total' ? d3.sum : d3.mean
   const valueOf = (durationType) => (year) =>
     eredes.yearFrequency(ids, year, filters.poleTypes, durationType, combine)
-  const bothDurations = DURATION_TYPES.flatMap((type) => eredes.years.map(valueOf(type)))
-  timeline.setBars(valueOf(filters.durationType), formatShort, bothDurations)
+  // Color and weight of the years from the same values as the bars (the chosen duration)
+  timeline.setBars(valueOf(filters.durationType), formatShort)
 }
 
 // One scale for the cards: from the window (0.8 at 1280×800), smaller if the side panel would need a scroll.

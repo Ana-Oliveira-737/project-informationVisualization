@@ -1,0 +1,513 @@
+import {loadData} from "./data.js";
+import {loadEredes} from "./eredes.js";
+import {loadNetwork} from "./network.js";
+import {drawMap} from "./map.js";
+import {initDurationSelector, durationLabel} from "./duration.js";
+import {initTimeline} from "./timeline.js";
+import {initVoltageSelector, showMissing} from "./voltage.js";
+import {initCauseSelector, showCounts, causeColor, ALL_CAUSES} from "./causes.js";
+import {initInfoPanel} from "./info.js";
+import {PEOPLE_PER_DOT} from "./density.js";
+import {POLE_TYPES, POLE_LABELS} from "./poles.js";
+import {readMargin, cssValue, debounce, formatNumber, formatShort, yearsLabel, sumOrNaN, getOrSet} from "./utils.js";
+
+const RESIZE_DELAY = 150; // ms
+const UI_SCALE_MIN = 0.6;
+const UI_SCALE_MAX = 1;
+// "Manutenção" (maintenance) counts in every municipality (it does not come from the observations)
+const DEFAULT_CAUSE = "Manutenção";
+const TOP_CAUSES = 5;
+// Medium voltage: transformer stations (there is no open data on medium or high voltage poles)
+const LOW_VOLTAGE = 1;
+const MEDIUM_VOLTAGE = 2;
+// What the pole heights show (chosen in the popup); `type`: the only voltage type that has it
+const POLE_MEASURES = {
+  frequency: {legend: "número de interrupções por cliente"},
+  duration: {legend: "tempo sem eletricidade por cliente, em minutos"},
+  poles: {legend: "número de postes de Baixa Tensão", type: LOW_VOLTAGE},
+  clientsPerPole: {legend: "número de clientes por poste de Baixa Tensão", type: LOW_VOLTAGE},
+  transformers: {legend: "número de postos de transformação de Média Tensão", type: MEDIUM_VOLTAGE},
+  clientsPerTransformer: {legend: "número de clientes por posto de transformação", type: MEDIUM_VOLTAGE},
+};
+
+// Set once in main()
+let ui;       // page elements
+let data;     // map and density data, plus `byDistrict`
+let eredes;   // E-Redes indicators and causes
+let filters;  // chosen filters; colorMode: what colors the map, "interruptions" (duration) or "causes"
+let timeline;
+let info;
+
+const state = {
+  map: null,
+  focused: null,    // region in the popup
+  selected: null,   // chosen district or municipality (null = Portugal)
+  network: null,    // power network, once loaded
+  poleMeasure: "frequency", // key of POLE_MEASURES
+  topCauses: [],
+  showDensity: true,
+  panelScale: null,
+  occurrences: new Map(), // cached `occurrences()`, until the years change
+};
+
+main();
+
+// --- Page ---
+
+async function main() {
+  ui = findElements();
+  info = initInfoPanel(ui.info, {onSelect: selectPoleMeasure});
+  data = await loadData();
+  data.byDistrict = d3.group(data.municipalities, m => m.properties.district);
+  eredes = await loadEredes(data.municipalities);
+
+  filters = {
+    colorMode: "interruptions",
+    causes: [],
+    poleTypes: initVoltageSelector(ui.voltageList, {onChange: poleTypes => updateFilters({poleTypes})}),
+    durationType: initDurationSelector(ui.durationList, {onChange: durationType => updateFilters({durationType})}),
+  };
+  timeline = initTimeline(ui.timeline, {
+    years: eredes.years,
+    onChange: years => updateFilters({years}),
+    onModeChange: updateTimeline,
+  });
+  filters.years = timeline.years;
+
+  addListeners();
+  showNetworkWhenLoaded();
+  showColorMode();
+  updateCauses();
+  showMissing(ui.voltageList, filters.durationType);
+  render();
+  fitTimelineWhenFontsLoad();
+}
+
+function findElements() {
+  const densityToggle = document.querySelector("#densityToggle");
+  const causeList = document.querySelector("#causeType");
+  return {
+    chart: document.querySelector("#chart"),
+    timeline: document.querySelector("#timeline"),
+    sidePanel: document.querySelector(".side-panel"),
+    voltageList: document.querySelector("#voltageType"),
+    poleLegend: document.querySelector("#poleLegend"),
+    durationList: document.querySelector("#durationType"),
+    densityToggle,
+    densityLabel: densityToggle.querySelector(".text > :first-child"),
+    densityDetail: densityToggle.querySelector(".detail"),
+    causeList,
+    causesPanel: causeList.closest(".panel"),
+    causesNote: document.querySelector("#causesNote"),
+    causesEmpty: document.querySelector("#causesEmpty"),
+    info: document.querySelector("#info"),
+    infoAnchor: document.querySelector(".info-anchor"),
+    mapModeButtons: d3.selectAll(".map-toggle"),
+  };
+}
+
+// Mouse only: a click does not focus the buttons
+function addListeners() {
+  ui.mapModeButtons
+      .on("mousedown", event => event.preventDefault())
+      .on("click", function() {
+        changeColorMode(this.dataset.mode);
+      });
+  ui.densityToggle.addEventListener("mousedown", event => event.preventDefault());
+  ui.densityToggle.addEventListener("click", toggleDensity);
+  window.addEventListener("resize", debounce(render, RESIZE_DELAY));
+}
+
+// Large files: loaded without delaying the map
+async function showNetworkWhenLoaded() {
+  try {
+    state.network = await loadNetwork(data.municipalities);
+    showInfo();
+  } catch (error) {
+    console.error("E-Redes, network:", error);
+  }
+}
+
+async function fitTimelineWhenFontsLoad() {
+  await document.fonts.ready;
+  fitTimeline();
+}
+
+function render() {
+  const margin = readMargin();
+  fitSidePanel();
+  const timelineBox = ui.timeline.getBoundingClientRect();
+  const sideBox = ui.sidePanel.getBoundingClientRect();
+  const corners = box => [[box.left, box.top], [box.right, box.bottom]];
+  // The popup's column (its height changes with the region): no poles under it
+  const popup = [[margin, margin], [parseFloat(cssValue("--timeline-left")) - margin, innerHeight - margin]];
+
+  state.map = drawMap(data, {
+    top: margin,
+    bottom: timelineBox.top - margin / 2,
+    sideWidth: sideBox.width + 2 * margin,
+    obstacles: [...[timelineBox, sideBox].map(corners), popup],
+    value: poleValue,
+    colorValue,
+    causeFill,
+    durationType: filters.durationType,
+    poleTypes: filters.poleTypes,
+    showDensity: state.showDensity,
+    onFocus: region => {
+      state.focused = region;
+      showInfo();
+    },
+    onSelect: region => {
+      state.selected = region;
+      updateTimeline();
+    },
+  });
+  ui.chart.replaceChildren(state.map.node);
+  updateDensityYear();
+}
+
+function updateFilters(changes) {
+  Object.assign(filters, changes);
+  if (changes.years) {
+    state.occurrences = new Map();
+    updateCauses();
+    updateDensityYear();
+  }
+  if (changes.durationType) showMissing(ui.voltageList, filters.durationType);
+  if (changes.poleTypes) state.map.showPoleTypes(filters.poleTypes);
+  if (!isAvailable(state.poleMeasure)) setPoleMeasure("frequency");
+  showColorMode();
+  state.map.refresh(filters.durationType);
+  showInfo();
+  updateTimeline();
+  // Notes may change the height of the cards: with another scale, the map is drawn again for the new room
+  if (fitSidePanel()) render();
+}
+
+// Only one theme colors the map; with no causes chosen, the causes start with all of them
+function changeColorMode(mode) {
+  if (mode === filters.colorMode) return;
+  if (mode === "causes" && !filters.causes.length) {
+    filters.causes = [...state.topCauses];
+    updateCauses();
+  }
+  updateFilters({colorMode: mode});
+}
+
+// The theme that does not color the map is faded
+function showColorMode() {
+  const causes = filters.colorMode === "causes";
+  ui.mapModeButtons.attr("aria-pressed", function() { return this.dataset.mode === filters.colorMode; });
+  ui.durationList.classList.toggle("inactive-scale", causes);
+  ui.causesPanel.classList.toggle("inactive", !causes);
+  ui.causesNote.hidden = causes;
+}
+
+function toggleDensity() {
+  state.showDensity = !state.showDensity;
+  ui.densityToggle.setAttribute("aria-pressed", state.showDensity);
+  ui.densityLabel.textContent = state.showDensity ? "Densidade visível" : "Densidade escondida";
+  state.map.showDensity(state.showDensity);
+}
+
+function updateDensityYear() {
+  const year = state.map.showDensityYear(filters.years);
+  ui.densityDetail.textContent = `1 ponto = ${formatNumber(PEOPLE_PER_DOT)} habitantes, INE ${year}`;
+}
+
+// Timeline bars: mean (or total) of the region's frequencies, per RQS zone and chosen type
+function updateTimeline() {
+  const municipalities = municipalitiesOf(state.selected);
+  const combine = timeline.mode() === "total" ? d3.sum : d3.mean;
+  timeline.setBars(year => {
+    const values = municipalities.flatMap(m => filters.poleTypes.flatMap(type =>
+      eredes.frequencies(m.id, year, type, filters.durationType)));
+    return values.length ? combine(values) : NaN;
+  }, formatOrDash, formatShort);
+}
+
+// One scale for the cards: from the window (0.8 at 1280×800), smaller if the side panel would need a scroll.
+// → whether it changed
+function fitSidePanel() {
+  const root = document.documentElement.style;
+  const scale = Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Math.min(innerWidth / 1600, innerHeight / 1000)));
+  root.setProperty("--panel-scale", scale);
+  // Height of the cards without stretching the last one
+  ui.sidePanel.classList.add("natural");
+  const cards = [...ui.sidePanel.children].map(card => card.getBoundingClientRect().height);
+  ui.sidePanel.classList.remove("natural");
+  const gap = parseFloat(getComputedStyle(ui.sidePanel).rowGap) * scale;
+  const height = d3.sum(cards) + gap * (cards.length - 1);
+  const available = innerHeight - 2 * readMargin();
+  // 0.98: rounding at each size
+  const fitted = height > available ? scale * available / height * 0.98 : scale;
+  root.setProperty("--panel-scale", fitted);
+  const changed = fitted !== state.panelScale;
+  state.panelScale = fitted;
+  root.setProperty("--side-width", `${ui.sidePanel.getBoundingClientRect().width}px`);
+  ui.info.style.removeProperty("--info-scale");
+  root.setProperty("--timeline-left", `${ui.info.getBoundingClientRect().right + readMargin()}px`);
+  fitTimeline();
+  fitInfo();
+  return changed;
+}
+
+// The popup: from the window top, down to the window bottom beside the timeline (above it if they would touch); if
+// it does not fit, it shrinks (never wider: the timeline starts at its right)
+function fitInfo() {
+  const margin = readMargin();
+  ui.info.style.removeProperty("--info-scale");
+  const top = margin;
+  const timeline = ui.timeline.getBoundingClientRect();
+  const beside = ui.info.getBoundingClientRect().right + margin / 2 <= timeline.left;
+  const bottom = beside ? innerHeight - margin : timeline.top - margin / 2;
+  ui.infoAnchor.style.top = `${top}px`;
+  // A few passes: the text wraps differently at each size
+  for (let i = 0; i < 5; i++) {
+    const {height} = ui.info.getBoundingClientRect();
+    if (height <= bottom - top) return;
+    const scale = parseFloat(getComputedStyle(ui.info).zoom) || 1;
+    ui.info.style.setProperty("--info-scale", scale * (bottom - top) / height * 0.99);
+  }
+}
+
+// If the years do not fit between the popup and the side panel, the timeline shrinks
+function fitTimeline() {
+  const node = ui.timeline;
+  node.style.removeProperty("--timeline-scale");
+  const root = getComputedStyle(document.documentElement);
+  const left = parseFloat(root.getPropertyValue("--timeline-left")) || readMargin();
+  const available = innerWidth - left - 2 * readMargin() - parseFloat(root.getPropertyValue("--side-width"));
+  // Some widths (vw) do not shrink with the zoom: adjusted in a few passes
+  for (let i = 0; i < 10; i++) {
+    const {width} = node.getBoundingClientRect();
+    if (width <= available) return;
+    const scale = parseFloat(getComputedStyle(node).zoom) || 1;
+    node.style.setProperty("--timeline-scale", scale * available / width * 0.99);
+  }
+}
+
+// --- Causes ---
+
+// Top causes of the chosen years; chosen causes still in the list stay chosen
+function updateCauses() {
+  state.topCauses = [DEFAULT_CAUSE, ...eredes.topCauses(TOP_CAUSES - 1, [DEFAULT_CAUSE], filters.years)];
+  filters.causes = initCauseSelector(ui.causeList, {
+    causes: state.topCauses,
+    selected: filters.causes,
+    empty: ui.causesEmpty,
+    onChange: causes => updateFilters({causes, colorMode: "causes"}),
+  });
+  // Affected municipalities (each counts once)
+  showCounts(ui.causeList, cause => data.municipalities.filter(m => (cause === ALL_CAUSES
+    ? state.topCauses.some(top => occurrences(m, top) > 0)
+    : occurrences(m, cause) > 0)).length);
+}
+
+// Occurrences of a cause in a municipality in the chosen years (DEFAULT_CAUSE: 1 per year with data)
+function occurrences(municipality, cause) {
+  return getOrSet(state.occurrences, `${municipality.id}|${cause}`, () => d3.sum(filters.years, year => (cause === DEFAULT_CAUSE
+    ? +hasIndicators(municipality, year)
+    : eredes.causesOf(municipality.id, year).filter(c => c === cause).length)));
+}
+
+function hasIndicators(municipality, year) {
+  return POLE_TYPES.some(type => eredes.frequencies(municipality.id, year, type, "long").length > 0);
+}
+
+// Cause map: the most frequent chosen cause in the region, with its color and count (DEFAULT_CAUSE only if
+// no other occurred). null when the map shows the interruptions.
+function causeFill(region) {
+  if (filters.colorMode !== "causes") return null;
+  if (!filters.causes.length) return {count: 0};
+  const municipalities = municipalitiesOf(region);
+  const counts = filters.causes.map(cause => ({
+    cause,
+    color: causeColor(state.topCauses, cause),
+    count: d3.sum(municipalities, m => occurrences(m, cause)),
+  }));
+  const observed = counts.filter(d => d.cause !== DEFAULT_CAUSE && d.count > 0);
+  const candidates = observed.length ? observed : counts;
+  return candidates[d3.maxIndex(candidates, d => d.count)];
+}
+
+// DEFAULT_CAUSE and the region's observations, from most to least frequent
+function causesOf(region) {
+  const observed = municipalitiesOf(region).flatMap(m => filters.years.flatMap(year => eredes.causesOf(m.id, year)));
+  const byCount = d3.rollups(observed, v => v.length, d => d)
+      .sort((a, b) => d3.descending(a[1], b[1]))
+      .map(([cause]) => cause)
+      .filter(cause => cause.toLowerCase() !== DEFAULT_CAUSE.toLowerCase());
+  return [DEFAULT_CAUSE, ...byCount];
+}
+
+// --- Region values ---
+
+// null = all
+function municipalitiesOf(region) {
+  if (!region) return data.municipalities;
+  if (region.properties.district) return [region];
+  return data.byDistrict.get(region.properties.name) ?? [];
+}
+
+function regionTotal(region, indicator, types) {
+  return sumOrNaN(municipalitiesOf(region).flatMap(m =>
+    filters.years.flatMap(year => types.map(type => indicator(m.id, year, type, filters.durationType)))));
+}
+
+// Height of each pole: the chosen measure (NaN = no pole)
+function poleValue(region, type) {
+  const measure = state.poleMeasure;
+  const only = POLE_MEASURES[measure].type;
+  return only && type !== only ? NaN : measureTotal(region, measure, [type]);
+}
+
+// Value of a measure in the region, for the chosen years and the given types (the network: only its own type)
+function measureTotal(region, measure, types) {
+  switch (measure) {
+    case "frequency": return regionTotal(region, eredes.frequency, types);
+    case "duration": return regionTotal(region, eredes.duration, types);
+    case "poles": return networkTotals(region, "lowVoltagePoles")[0];
+    case "transformers": return networkTotals(region, "transformers")[0];
+    case "clientsPerPole": return perUnit(networkTotals(region, "lowVoltagePoles"));
+    case "clientsPerTransformer": return perUnit(networkTotals(region, "transformers"));
+  }
+}
+
+function selectPoleMeasure(measure) {
+  setPoleMeasure(measure);
+  state.map.refresh(filters.durationType);
+  showInfo();
+}
+
+function setPoleMeasure(measure) {
+  state.poleMeasure = measure;
+  ui.poleLegend.textContent = `Número em cada poste correspondente ao ${POLE_MEASURES[measure].legend}`;
+}
+
+// With data in Portugal: duration is not measured in short interruptions; the network only for the chosen types
+function isAvailable(measure) {
+  if (measure === "duration" && filters.durationType !== "long") return false;
+  const only = POLE_MEASURES[measure].type;
+  return (!only || filters.poleTypes.includes(only)) && Number.isFinite(measureValue(null, measure));
+}
+
+// Color: duration (long) or frequency (short, which has no duration)
+function colorValue(region) {
+  return regionTotal(region, filters.durationType === "long" ? eredes.duration : eredes.frequency, filters.poleTypes);
+}
+
+function formatOrDash(value, unit = "") {
+  return Number.isFinite(value) ? `${formatNumber(value)}${unit}` : "—";
+}
+
+// --- Popup ---
+
+// The region under the mouse or chosen; otherwise Portugal
+function showInfo() {
+  const {focused, topCauses} = state;
+  const rows = [...popupMeasures(focused), ...networkRows(focused)];
+  for (const row of rows) if (row.measure) row.selected = row.measure === state.poleMeasure;
+  info.show({
+    name: focused?.properties.name ?? "Portugal",
+    rows,
+    // Causes outside the top ones are gray
+    causes: causesOf(focused).map(name => ({
+      name,
+      color: topCauses.includes(name) ? causeColor(topCauses, name) : null,
+    })),
+  });
+  fitInfo();
+}
+
+function popupMeasures(region) {
+  const types = filters.poleTypes;
+  const context = [durationLabel(filters.durationType), yearsLabel(filters.years), typesText(types)]
+      .filter(Boolean).join(" · ");
+  return [
+    measureRow(region, "frequency", "Interrupções por cliente", context),
+    filters.durationType === "short"
+      ? {measure: "duration", disabled: true, title: "Tempo sem eletricidade",
+          subtitle: "Por cliente · em minutos", note: "Sem dados de interrupções breves", value: "—"}
+      : measureRow(region, "duration", "Tempo sem eletricidade", "Por cliente · em minutos", " min"),
+  ];
+}
+
+// Popup row of a measure: disabled without data; notes the districts or municipalities without it
+function measureRow(region, measure, title, subtitle, unit) {
+  const value = measureValue(region, measure);
+  return {
+    measure,
+    poleType: POLE_MEASURES[measure].type,
+    title,
+    subtitle,
+    value: formatOrDash(value, unit),
+    disabled: !Number.isFinite(value),
+    note: Number.isFinite(value) ? missingNote(region, measure) : `Sem dados ${regionPhrase(region)}`,
+  };
+}
+
+function regionPhrase(region) {
+  if (!region) return "em Portugal";
+  return region.properties.district ? "neste concelho" : "neste distrito";
+}
+
+function measureValue(region, measure) {
+  return measureTotal(region, measure, filters.poleTypes);
+}
+
+// "Sem dados em 2 distritos e 30 concelhos" (Portugal) or "Sem dados em 3 concelhos" (district); null if none
+function missingNote(region, measure) {
+  if (region?.properties.district) return null;
+  const count = (regions, one, many) => {
+    const n = regions.filter(r => !Number.isFinite(measureValue(r, measure))).length;
+    return n ? `${n} ${n === 1 ? one : many}` : null;
+  };
+  const parts = [
+    region ? null : count(data.districts, "distrito", "distritos"),
+    count(municipalitiesOf(region), "concelho", "concelhos"),
+  ].filter(Boolean);
+  return parts.length ? `Sem dados em ${parts.join(" e ")}` : null;
+}
+
+// "Baixa e Média Tensão"; all → null
+function typesText(types) {
+  if (types.length === POLE_TYPES.length) return null;
+  const names = types.map(type => POLE_LABELS[type].replace(" Tensão", ""));
+  return `${names.length > 1 ? `${names.slice(0, -1).join(", ")} e ${names.at(-1)}` : names[0]} Tensão`;
+}
+
+// Current network, only for the chosen types
+function networkRows(region) {
+  const {network} = state;
+  const showsLow = filters.poleTypes.includes(LOW_VOLTAGE);
+  const showsMedium = filters.poleTypes.includes(MEDIUM_VOLTAGE);
+  if (!showsLow && !showsMedium) return [];
+  if (!network) return [{title: "Rede elétrica", subtitle: "A carregar…", value: ""}];
+
+  const rows = [];
+  if (showsLow) {
+    rows.push(measureRow(region, "poles", "Postes de Baixa Tensão", "Existentes"));
+    rows.push(measureRow(region, "clientsPerPole", "Clientes por poste", "Baixa Tensão"));
+  }
+  if (showsMedium) {
+    rows.push(measureRow(region, "transformers", "Postos de transformação", "Média Tensão"));
+    rows.push(measureRow(region, "clientsPerTransformer", "Clientes por posto de transformação", "Média Tensão"));
+  }
+  return rows;
+}
+
+// [units, clients] of the region (`units`: "lowVoltagePoles" or "transformers"); only municipalities with data,
+// so the ratio is not inflated. NaN while the network loads.
+function networkTotals(region, units) {
+  const {network} = state;
+  if (!network) return [NaN, NaN];
+  const known = municipalitiesOf(region).filter(m => Number.isFinite(network[units](m.id)));
+  return known.length
+    ? [d3.sum(known, m => network[units](m.id)), d3.sum(known, m => network.clients(m.id) || 0)]
+    : [NaN, NaN];
+}
+
+function perUnit([units, clients]) {
+  return units > 0 ? clients / units : NaN;
+}

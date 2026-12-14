@@ -1,0 +1,409 @@
+import {placeLayer} from "./placement.js";
+import {formatShort} from "./utils.js";
+
+export const POLE_TYPES = [1, 2, 3]; // number of crossbars
+export const POLE_LABELS = {1: "Baixa Tensão", 2: "Média Tensão", 3: "Alta Tensão"};
+
+// Drawing units → px in the view where the poles appear
+const PX_PER_UNIT = 120 / 70;
+const STEM_WIDTH = 3;
+const BAR_HEIGHT = 3;
+const BAR_GAP = 5;
+const STEM_BELOW_BARS = 4;
+const BAR_WIDTHS = [10, 8, 8];
+const POLE_SPACING = 12; // > widest crossbar
+const DIMMED_OPACITY = 0.15; // regions out of focus
+const ICON_HEIGHT = 30;
+const VALUE_SIZE = 5;  // ~10px on screen
+const VALUE_GAP = 1;
+const ZERO_SIZE = 4.5; // value 0, on the ground
+const ZERO_GAP = 3;    // to the last pole
+const NARROW_FIT = 0.55;
+const CHAR_WIDTH = 0.68; // width of a digit, in font sizes
+const VALUE_PAD = 2;     // between neighboring values
+const VALUE_LINE = VALUE_SIZE * 1.3;
+const DESCENT = 0.25;     // below the baseline (the comma)
+
+// Widths to try, from preferred to last (the pole shrinks as a whole, without distortion; the height does not
+// change). Only groups that still do not fit shrink their values.
+const POLE_SCALES = [1, 0.85, 0.7, 0.6, 0.5, 0.4, 0.33, 0.27];
+const VALUE_WIDTH = 4 * CHAR_WIDTH * VALUE_SIZE; // "0,89", "12,3", "123"
+const LABEL_SCALES = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6];
+// Upright values: the largest of these (× labelScale) at which they touch no neighbor
+const VALUE_SCALES = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7];
+const SCALE_OPTIONS = POLE_SCALES.map(poleScale => ({poleScale, labelScale: 1}));
+
+// Groups arranged per `layer` at zoom `viewZoom`, where the highest value is `maxHeight` px tall; then they
+// follow the map zoom. `view(region)` → {view, obstacles}. `value(region, type)`: NaN = no pole. `sameWidth`:
+// the same pole width in every layer (that of the tightest one).
+export function drawPoles(parent, features, {path, value, maxHeight, viewZoom, layer = () => 0, view, sameWidth = false}) {
+  const items = features.map(feature => ({
+    feature,
+    anchor: path.centroid(feature),
+    area: new Path2D(path(feature)),
+    bounds: path.bounds(feature),
+    poles: POLE_TYPES.map(bars => ({bars, value: NaN})),
+  }));
+  const itemOf = new Map(items.map(d => [d.feature, d]));
+  let measuredTypes = POLE_TYPES; // while arranging
+  for (const d of items) {
+    for (const p of d.poles) p.item = d;
+    d.measure = (fit, option) => layoutGroup(d, fit, option, measuredTypes).extent;
+  }
+
+  const poleHeight = d3.scaleLinear().range([0, maxHeight / PX_PER_UNIT]);
+  let shownTypes = POLE_TYPES;
+  const layers = [...d3.group(items, d => layer(d.feature)).values()];
+  let lastTransform = null;
+  // Only visible layers are arranged (the others when they appear)
+  let isVisible = null;
+  const pending = new Set(layers);
+  let tightest = null; // `sameWidth`: the tightest layer last time
+
+  const groups = parent.append("g")
+      .attr("class", "poles")
+      .attr("pointer-events", "none")
+    .selectAll("g")
+    .data(items)
+    .join("g");
+
+  const poles = groups.selectAll("g")
+    .data(d => d.poles)
+    .join("g");
+
+  poles.append("ellipse")
+      .style("fill", "var(--pole-shadow-color)");
+
+  setValues();
+
+  return {
+    setValues,
+    // The view they are arranged in changed
+    invalidate() {
+      for (const layerItems of layers) pending.add(layerItems);
+      if (isVisible) arrangePending(layers.filter(layerItems => layerItems.some(d => isVisible(d.feature))));
+    },
+    position: placeGroups,
+    showTypes(types, options) {
+      shownTypes = POLE_TYPES.filter(type => types.includes(type));
+      setValues(options);
+    },
+    // Boxes (on the map) of the groups of the given regions
+    bounds(isIncluded) {
+      const included = items.filter(d => isIncluded(d.feature));
+      arrangePending(layers.filter(layerItems => layerItems.some(d => isIncluded(d.feature))));
+      return included.map(({base: [x, y], extent: {left, right, top}, mapScale}) =>
+        [[x + left * mapScale, y + top * mapScale], [x + right * mapScale, y]]);
+    },
+    // Estimate without arranging: group at the region center → {base, top (px)}
+    estimatePx(feature) {
+      const d = itemOf.get(feature);
+      return {base: d.anchor, top: layoutGroup(d, 1, SCALE_OPTIONS[0], POLE_TYPES).extent.top * PX_PER_UNIT};
+    },
+    // Arranged group: {base (on the map), top (px)}
+    extentPx(feature) {
+      const d = itemOf.get(feature);
+      arrangePending(layers.filter(layerItems => layerItems.includes(d)));
+      return {base: d.base, top: d.extent.top * PX_PER_UNIT};
+    },
+    update({isVisible: visible, selected = null}) {
+      isVisible = visible;
+      arrangePending(layers.filter(layerItems => layerItems.some(d => visible(d.feature))));
+      const dimmed = d => selected && d.feature !== selected;
+      groups
+          .attr("display", d => (isVisible(d.feature) ? null : "none"))
+          .classed("dimmed", dimmed)
+          .style("opacity", d => (dimmed(d) ? DIMMED_OPACITY : null));
+      placeGroups();
+    },
+  };
+
+  // Heights from 0 to the highest value. `arrange: false`: arrange only when needed
+  function setValues({arrange = true} = {}) {
+    for (const d of items) for (const p of d.poles) {
+      p.value = value(d.feature, p.bars);
+      p.label = Number.isFinite(p.value) ? formatShort(p.value) : "";
+    }
+    poleHeight.domain([0, d3.max(items, d => d3.max(d.poles, p => p.value)) || 1]);
+    for (const layerItems of layers) pending.add(layerItems);
+    if (arrange && isVisible) arrangePending(layers.filter(layerItems => layerItems.some(d => isVisible(d.feature))));
+  }
+
+  // Arranges and draws the `wanted` layers not yet arranged
+  function arrangePending(wanted) {
+    let todo = wanted.filter(layerItems => pending.has(layerItems));
+    if (!todo.length) return;
+    if (sameWidth) {
+      // All together: start with the tightest one from last time, and the wider ones narrow down to it
+      todo = layers;
+      const order = [tightest, ...layers.filter(layerItems => layerItems !== tightest)].filter(Boolean);
+      let width = Infinity;
+      const widths = new Map();
+      for (const layerItems of order) {
+        widths.set(layerItems, arrange(layerItems, width));
+        if (widths.get(layerItems) < width) [width, tightest] = [widths.get(layerItems), layerItems];
+      }
+      for (const layerItems of order) if (widths.get(layerItems) > width) arrange(layerItems, width);
+      pending.clear();
+    } else {
+      for (const layerItems of todo) {
+        arrange(layerItems);
+        pending.delete(layerItems);
+      }
+    }
+    // Back (north) ones first
+    groups.sort((a, b) => (a.base?.[1] ?? 0) - (b.base?.[1] ?? 0));
+    placeGroups();
+    const arranged = new Set(todo.flat());
+    draw(poles.filter(p => arranged.has(p.item)));
+  }
+
+  // Arranges a layer with the current values. The scale is shared by all voltage types (the same value always
+  // has the same height). Keeps the largest width that fits, up to `maxWidth` → that width
+  function arrange(layerItems, maxWidth = Infinity) {
+    const {settings, viewKey, keyOf} = settingsOf(layerItems);
+    const {zoom} = settings;
+    measuredTypes = POLE_TYPES;
+    const options = SCALE_OPTIONS.filter(({poleScale}) => poleScale <= maxWidth);
+    placeLayer(layerItems, {...settings, key: `${viewKey}|${options[0].poleScale}|${keyOf(POLE_TYPES)}`, options});
+    if (shownTypes.length < POLE_TYPES.length) {
+      const {poleScale} = layerItems[0].option;
+      measuredTypes = shownTypes;
+      placeLayer(layerItems, {
+        ...settings,
+        key: `${viewKey}|${poleScale}|${keyOf(shownTypes)}`,
+        options: [{poleScale, labelScale: 1}],
+      });
+    }
+    for (const d of layerItems) {
+      d.mapScale = PX_PER_UNIT / zoom; // drawing units → map
+      const {positions, extent} = layoutGroup(d, d.fit, d.option, shownTypes);
+      d.extent = extent;
+      for (const p of d.poles) Object.assign(p, d.option, {x: 0, valueY: 0});
+      for (const {pole, x, y} of positions) Object.assign(pole, {x, valueY: y});
+      placeValues(positions, d.option);
+    }
+    return layerItems[0].option.poleScale;
+  }
+
+  function settingsOf(layerItems) {
+    const keyOf = types => layerItems.map(d => d.poles.filter(p => isShownIn(p, types))
+        .map(p => `${p.bars}:${p.label}:${heightOf(p).toFixed(3)}`).join(";")).join("|");
+    const {feature} = layerItems[0];
+    const zoom = viewZoom(feature);
+    const settings = {zoom, unit: PX_PER_UNIT / zoom, shrinkLabel, ...view(feature)};
+    const viewKey = JSON.stringify([zoom, settings.view, settings.obstacles]);
+    return {settings, viewKey, keyOf};
+  }
+
+  // Follow the map zoom without distortion
+  function placeGroups(transform = lastTransform) {
+    lastTransform = transform;
+    if (!transform) return;
+    groups.filter(d => d.base).attr("transform", d =>
+      `translate(${transform.apply(d.base)}) scale(${transform.k * d.mapScale})`);
+  }
+
+  function draw(poles) {
+    poles.selectAll(".glyph").remove();
+    // White outline, visible over light and dark terrain
+    drawGlyph(poles, heightOf)
+        .style("fill", "var(--secondary-color)")
+        .attr("vector-effect", "non-scaling-stroke");
+    drawGlyph(poles, heightOf)
+        .style("fill", p => `var(--type-${p.bars}-color)`);
+    drawValue(poles);
+    // Value 0: no pole and no shadow
+    poles.select("ellipse")
+        .attr("rx", p => 4 * p.poleScale)
+        .attr("ry", p => 1.5 * p.poleScale)
+        .attr("display", p => (heightOf(p) > 0 ? null : "none"));
+    poles
+        .attr("display", p => (isShownIn(p, shownTypes) ? null : "none"))
+        .attr("transform", p => `translate(${p.x}, 0)`);
+  }
+
+  // Poles side by side, each value right above its own pole; zeros lie on the ground, to the right. Centered on
+  // the group's spot. → positions and extent {parts, base, left, right, top}, in drawing units
+  function layoutGroup(d, fit, {poleScale, labelScale}, types) {
+    const shown = d.poles.filter(p => isShownIn(p, types));
+    const standing = shown.filter(p => p.value !== 0);
+    const zeros = shown.filter(p => p.value === 0);
+    const barWidth = BAR_WIDTHS[0] * poleScale;
+    const minSpacing = POLE_SPACING * poleScale;
+    const labelWidth = p => valueWidth(p.label) * (p.value === 0 ? ZERO_SIZE / VALUE_SIZE : 1) * labelScale;
+    const pad = VALUE_PAD * labelScale;
+    // Width at fit = 1: each value above its pole
+    const fullWidth = (POLE_TYPES.length - 1) * Math.max(minSpacing, VALUE_WIDTH * labelScale + pad) + barWidth;
+    const maxSpacing = Math.max(minSpacing, (fit * fullWidth - barWidth) / Math.max(1, standing.length - 1));
+
+    const positions = [];
+    let x = 0;
+    standing.forEach((p, i) => {
+      if (i > 0) x += Math.min(maxSpacing, Math.max(minSpacing, (labelWidth(standing[i - 1]) + labelWidth(p)) / 2 + pad));
+      positions.push({pole: p, x});
+    });
+
+    const groundLeft = standing.length ? -barWidth / 2 : 0;
+    // In narrow groups the zeros sit closer
+    const zeroGap = ZERO_GAP * labelScale * Math.min(1, fit / NARROW_FIT);
+    let groundRight = standing.length ? x + barWidth / 2 + zeroGap : 0;
+    const zeroAt = [];
+    for (const p of zeros) {
+      zeroAt.push({pole: p, x: groundRight + labelWidth(p) / 2, y: -0.5, width: labelWidth(p)});
+      groundRight += labelWidth(p) + pad;
+    }
+    groundRight = zeros.length ? groundRight - pad : standing.length ? x + barWidth / 2 : 0;
+    const shift = (groundLeft + groundRight) / 2;
+    for (const position of [...positions, ...zeroAt]) position.x -= shift;
+
+    // Space reserved for each value in the arrangement: above the poles and the zeros below it, rising if it
+    // touches a neighbor's
+    const size = VALUE_SIZE * labelScale;
+    const line = VALUE_LINE * labelScale;
+    const gap = VALUE_GAP * labelScale;
+    const zeroTop = -0.5 - ZERO_SIZE * labelScale - DESCENT * size - pad / 2;
+    const placed = [];
+    for (const position of positions) {
+      const width = labelWidth(position.pole);
+      const near = (other, otherWidth) => Math.abs(other.x - position.x) < (width + otherWidth) / 2 + pad / 2;
+      let y = d3.min(positions.filter(other => near(other, barWidth)), other => -heightOf(other.pole)) - gap;
+      if (zeroAt.some(zero => near(zero, zero.width))) y = Math.min(y, zeroTop);
+      const hitting = () => placed.filter(other =>
+        near(other, other.width) && other.y - line < y && y < other.y + line);
+      for (let hits = hitting(); hits.length; hits = hitting()) {
+        y = d3.min(hits, other => other.y) - line; // always rises
+      }
+      placed.push({x: position.x, y, width});
+      position.y = y;
+    }
+    positions.push(...zeroAt);
+
+    const halfWidths = positions.map(({pole: p, x}) =>
+      [x - Math.max(labelWidth(p), p.value === 0 ? 0 : barWidth) / 2, x + Math.max(labelWidth(p), p.value === 0 ? 0 : barWidth) / 2]);
+    const tops = positions.map(({pole: p, y}) =>
+      Math.min(y - (p.value === 0 ? ZERO_SIZE * labelScale : size), -heightOf(p)));
+    const parts = positions.flatMap(({pole: p, x, y}) => {
+      const half = labelWidth(p) / 2;
+      if (p.value === 0) return [[x - half, -0.5 - ZERO_SIZE * labelScale, x + half, 0]];
+      return [
+        [x - barWidth / 2, -heightOf(p), x + barWidth / 2, 0],
+        [x - half, y - size, x + half, y + DESCENT * size],
+      ];
+    });
+    return {
+      positions,
+      extent: {
+        parts,
+        base: groundRight - groundLeft,
+        left: d3.min(halfWidths, ([left]) => left) ?? 0,
+        right: d3.max(halfWidths, ([, right]) => right) ?? 0,
+        top: d3.min(tops) ?? 0,
+      },
+    };
+  }
+
+  // Drawn values: upright, VALUE_GAP above their own pole (`valueY` from layoutGroup is only the space reserved in
+  // the arrangement). In a group they share the largest size in VALUE_SCALES at which none touches a neighbor's
+  // value or pole.
+  function placeValues(positions, {poleScale, labelScale}) {
+    const standing = positions.filter(({pole}) => pole.value !== 0);
+    const barWidth = BAR_WIDTHS[0] * poleScale;
+    const bottom = p => heightOf(p) + VALUE_GAP;
+    const top = (p, scale) => bottom(p) + valueWidth(p.label) * scale;
+    const fits = scale => standing.every(a => standing.every(b => {
+      if (a === b) return true;
+      const dx = Math.abs(a.x - b.x);
+      const touchesPole = dx < (VALUE_SIZE * scale + barWidth) / 2 && heightOf(b.pole) > bottom(a.pole);
+      const touchesValue = dx < VALUE_SIZE * scale
+          && bottom(a.pole) < top(b.pole, scale) && bottom(b.pole) < top(a.pole, scale);
+      return !touchesPole && !touchesValue;
+    }));
+    const valueScale = labelScale * (VALUE_SCALES.find(k => fits(k * labelScale)) ?? VALUE_SCALES.at(-1));
+    for (const {pole} of standing) Object.assign(pole, {valueY: -bottom(pole), valueScale});
+  }
+
+  function heightOf(p) {
+    return Math.max(0, poleHeight(Number.isFinite(p.value) ? p.value : 0));
+  }
+
+  function isShownIn(p, types) {
+    return types.includes(p.bars) && Number.isFinite(p.value);
+  }
+}
+
+// Fixed-size pole, for the legend
+export function drawPoleIcon(container, bars) {
+  const halfWidth = BAR_WIDTHS[0] / 2 + 1;
+  const svg = d3.select(container).append("svg")
+      .attr("viewBox", [-halfWidth, -ICON_HEIGHT - 1, 2 * halfWidth, ICON_HEIGHT + 2])
+      .attr("aria-hidden", true);
+
+  drawGlyph(svg.append("g").datum({bars, value: 0}), () => ICON_HEIGHT)
+      .style("fill", `var(--type-${bars}-color)`);
+}
+
+// Pole with height `heightOf(pole)` and width `poleScale`; below the crossbars' height it shrinks as a whole
+function drawGlyph(poles, heightOf) {
+  const glyphScale = p => {
+    const width = p.poleScale ?? 1;
+    const height = heightOf(p);
+    return height > 0 ? width * Math.min(1, height / (width * minHeightOf(p.bars))) : width;
+  };
+  return poles.append("g")
+      .attr("class", "glyph")
+      .attr("transform", p => {
+        const scale = glyphScale(p);
+        return scale < 1 ? `scale(${scale})` : null;
+      })
+    .selectAll("rect")
+    .data(p => {
+      const {bars} = p;
+      if (!(heightOf(p) > 0)) return []; // value 0 or no data
+      const top = -Math.max(minHeightOf(bars), heightOf(p) / glyphScale(p));
+      return [
+        {bars, x: -STEM_WIDTH / 2, y: top, width: STEM_WIDTH, height: -top},
+        ...d3.range(bars).map(i => ({
+          bars,
+          x: -BAR_WIDTHS[i] / 2,
+          y: top + 1 + i * BAR_GAP,
+          width: BAR_WIDTHS[i],
+          height: BAR_HEIGHT,
+        })),
+      ];
+    })
+    .join("rect")
+      .attr("x", r => r.x)
+      .attr("y", r => r.y)
+      .attr("width", r => r.width)
+      .attr("height", r => r.height);
+}
+
+// Value of each pole (and the zeros on the ground)
+function drawValue(poles) {
+  poles.append("g")
+      .attr("class", "glyph")
+    .append("text")
+      .attr("class", "value")
+      .attr("text-anchor", "middle")
+      .attr("y", p => p.valueY)
+      .attr("font-size", p => (p.value === 0 ? ZERO_SIZE * p.labelScale : VALUE_SIZE * p.valueScale))
+      .attr("font-weight", p => (p.value === 0 ? "normal" : "bold"))
+      .attr("fill", p => (p.value === 0 ? "var(--muted-color)" : "var(--number-color)"))
+      .attr("paint-order", "stroke")
+      .text(p => p.label);
+}
+
+// Same pole width, the next smaller value size (null at the smallest)
+function shrinkLabel({poleScale, labelScale}) {
+  const next = LABEL_SCALES[LABEL_SCALES.indexOf(labelScale) + 1];
+  return next ? {poleScale, labelScale: next} : null;
+}
+
+function valueWidth(text) {
+  return text.length * CHAR_WIDTH * VALUE_SIZE;
+}
+
+function minHeightOf(bars) {
+  return 1 + (bars - 1) * BAR_GAP + BAR_HEIGHT + STEM_BELOW_BARS;
+}

@@ -104,12 +104,7 @@ body {
     position: absolute;
     inset: 0;
     z-index: -1;
-    background: linear-gradient(
-      180deg,
-      rgb(0 0 0 / 0.14),
-      transparent 34%,
-      rgb(0 0 0 / 0.2)
-    );
+    background: linear-gradient(180deg, rgb(0 0 0 / 0.14), transparent 34%, rgb(0 0 0 / 0.2));
   }
 
   & .card {

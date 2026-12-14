@@ -81,7 +81,10 @@ function drawFault(faultMarker, poleById) {
     const end = poleById.get(route.to).conn
     const controlX = (start.x + end.x) / 2 + route.curveOffset.x
     const controlY = (start.y + end.y) / 2 + route.curveOffset.y
-    lines[i].setAttribute('d', `M ${start.x} ${start.y} Q ${controlX} ${controlY} ${end.x} ${end.y}`)
+    lines[i].setAttribute(
+      'd',
+      `M ${start.x} ${start.y} Q ${controlX} ${controlY} ${end.x} ${end.y}`,
+    )
   })
   const { x, y } = poleById.get(FAULT_POLE).conn
   for (const circle of faultMarker.querySelectorAll('circle')) {

@@ -38,20 +38,19 @@ const POLE_MEASURES = {
   clientsPerTransformer: { type: MEDIUM_VOLTAGE },
 }
 
-// Set once in main()
-let ui // page elements
-let data // map and density data, plus `byDistrict`
-let eredes // E-Redes indicators and causes
+let ui
+let data
+let eredes
 let filters // chosen filters; colorMode: what colors the map, "interruptions" (duration) or "causes"
 let timeline
 let info
 
 const state = {
   map: null,
-  focused: null, // region in the popup
+  focused: null,
   selected: null, // chosen district or municipality (null = Portugal)
-  network: null, // power network, once loaded
-  poleMeasure: 'frequency', // key of POLE_MEASURES
+  network: null,
+  poleMeasure: 'frequency',
   topCauses: [],
   showDensity: true,
   panelScale: null,
@@ -59,8 +58,6 @@ const state = {
 }
 
 main()
-
-// --- Page ---
 
 async function main() {
   ui = findElements()
@@ -130,7 +127,6 @@ function addListeners() {
   window.addEventListener('resize', debounce(render, RESIZE_DELAY))
 }
 
-// An arrow on each card (popup, side panel, timeline) hides all but its title, and shows it again
 function addCollapseButtons() {
   const cards = [ui.info, ...ui.sidePanel.querySelectorAll(':scope > .panel'), ui.timeline]
   for (const card of cards) {
@@ -168,7 +164,7 @@ function withCardsOpen(fn) {
 async function showNetworkWhenLoaded() {
   try {
     state.network = await loadNetwork(data.municipalities)
-    if (SCALE_OF[state.poleMeasure]) state.map.refresh(filters.durationType) // measures of the network
+    if (SCALE_OF[state.poleMeasure]) state.map.refresh(filters.durationType)
     showInfo()
   } catch (error) {
     console.error('E-Redes, network:', error)
@@ -256,7 +252,6 @@ function changeColorMode(mode) {
   updateFilters({ colorMode: mode })
 }
 
-// The theme that does not color the map is faded
 function showColorMode() {
   const causes = filters.colorMode === 'causes'
   ui.mapModeButtons.attr('aria-pressed', function () {
@@ -280,13 +275,11 @@ function updateDensityYear() {
 }
 
 // Timeline bars: mean (or total) of the region's frequencies, per RQS zone and chosen type
-// Bars of the chosen duration; color and weight of the years on one scale for both durations
 function updateTimeline() {
   const ids = municipalitiesOf(state.selected).map((m) => m.id)
   const combine = timeline.mode() === 'total' ? d3.sum : d3.mean
   const valueOf = (durationType) => (year) =>
     eredes.yearFrequency(ids, year, filters.poleTypes, durationType, combine)
-  // Color and weight of the years from the same values as the bars (the chosen duration)
   timeline.setBars(valueOf(filters.durationType), formatShort)
 }
 
@@ -339,15 +332,12 @@ function fitSidePanelOpen() {
   return changed
 }
 
-// The popup: from the window top, down to the window bottom beside the timeline (above it if they would touch); if
-// it does not fit, it shrinks (never wider: the timeline starts at its right)
-// The popup always has the same size (the scale of the side panel, down to the bottom), whatever is chosen or
-// shown; only its content gets smaller when it does not fit
+// The popup: from the window top down to the bottom (above the timeline if they would touch), always the same
+// size; only its content gets smaller when it does not fit
 function fitInfo() {
   const margin = readMargin()
   const body = ui.info.querySelector('.body')
   body.style.removeProperty('--body-scale')
-  // Hidden: only its title, at its own height
   if (ui.info.classList.contains('collapsed')) {
     ui.info.style.removeProperty('height')
     return
@@ -370,7 +360,6 @@ function fitInfo() {
   }
 }
 
-// If the years do not fit between the popup and the side panel, the timeline shrinks
 function fitTimeline() {
   withCardsOpen(fitTimelineOpen)
 }
@@ -391,8 +380,6 @@ function fitTimelineOpen() {
   }
 }
 
-// --- Causes ---
-
 // Top causes of the chosen years; chosen causes still in the list stay chosen
 function updateCauses() {
   state.topCauses = eredes.topCauses(TOP_CAUSES, filters.years)
@@ -402,7 +389,6 @@ function updateCauses() {
     empty: ui.causesEmpty,
     onChange: (causes) => updateFilters({ causes, colorMode: 'causes' }),
   })
-  // Affected municipalities (each counts once)
   showCounts(
     ui.causeList,
     (cause) =>
@@ -414,7 +400,6 @@ function updateCauses() {
   )
 }
 
-// Occurrences of a cause in a municipality in the chosen years
 function occurrences(municipality, cause) {
   return getOrSet(state.occurrences, `${municipality.id}|${cause}`, () =>
     d3.sum(
@@ -453,7 +438,6 @@ function topCauseOf(municipality) {
   return counts[d3.maxIndex(counts, (d) => d.count)]
 }
 
-// The region's observations, from most to least frequent
 function causesOf(region) {
   const observed = municipalitiesOf(region).flatMap((m) =>
     filters.years.flatMap((year) => eredes.causesOf(m.id, year)),
@@ -467,8 +451,6 @@ function causesOf(region) {
     .sort((a, b) => d3.descending(a[1], b[1]))
     .map(([cause]) => cause)
 }
-
-// --- Region values ---
 
 // null = all
 function municipalitiesOf(region) {
@@ -486,14 +468,11 @@ function regionTotal(
 ) {
   return sumOrNaN(
     municipalitiesOf(region).flatMap((m) =>
-      years.flatMap((year) =>
-        types.map((type) => indicator(m.id, year, type, durationType)),
-      ),
+      years.flatMap((year) => types.map((type) => indicator(m.id, year, type, durationType))),
     ),
   )
 }
 
-// Height of each pole: the chosen measure (NaN = no pole)
 function poleValue(region, type, durationType = filters.durationType, years = filters.years) {
   const measure = state.poleMeasure
   const only = POLE_MEASURES[measure].type
@@ -507,10 +486,7 @@ const SCALE_OF = {
   clientsPerTransformer: 'frequency',
 }
 
-// Initial zoom of the country view per measure (or per duration), × the zoom where the poles of every year fit
-// (above 1, the tallest of some years may leave the window; never larger than the whole country in the map area).
-// "Interruptions per client", short: 1, so no year leaves the window; long: its poles are low, so the map fills
-// the area. "Clients per transformer station": the map fills the area, as for "interruptions per client", long
+// Initial zoom of the country view, × the zoom where the poles of every year fit
 const HOME_ZOOM = {
   frequency: { short: 1, long: 1.5 },
   clientsPerTransformer: 1.1,
@@ -521,17 +497,14 @@ function homeZoom(measure, durationType) {
   const zoom = HOME_ZOOM[measure] ?? 1
   return typeof zoom === 'number' ? zoom : zoom[durationType]
 }
-// Numbers moved apart in the district view, for these measures: digit width as drawn (in font sizes; the
-// widest digits) and the space between them (drawing units). The default overestimates both, so the numbers
-// rose more than they needed
+// District view: digit width (font sizes) and space between numbers (drawing units)
 const DISTRICT_SPACING = { duration: { charWidth: 0.5, gap: 0.55 } }
-// Highest a number goes above its pole (px), for these measures; beyond that, the touching ones move sideways
+// Highest a number goes above its pole (px)
 const MAX_RISE = { duration: 5 }
-// Initial zoom of the country view, fixed (not relative to the poles)
+// Fixed initial zoom of the country view
 const HOME_SCALE = { poles: 0.5 }
 
-// District view: fixed height (px) of 1 unit, per measure (instead of the tallest pole at the maximum height).
-// "Interruptions per client" and the measures drawn with its scale
+// District view: height (px) of 1 unit
 const DISTRICT_UNIT_HEIGHT = {
   frequency: 2,
   clientsPerPole: 2,
@@ -541,18 +514,14 @@ const DISTRICT_UNIT_HEIGHT = {
   poles: 0.02,
 }
 
-// Tallest pole per measure, × the maximum height ("transformer stations" and "time without power": 200 px
-// of 250)
+// Tallest pole, × the maximum height
 const HEIGHT_SHARE = { transformers: 0.8, duration: 0.8 }
 
-// Highest value of `valueOf(durationType)` in the two durations
 function highestOfDurations(valueOf) {
   return d3.max(DURATION_TYPES.map(valueOf)) ?? NaN
 }
 
-// Poles the arrangement, the width and the map fit must hold: each year on its own and all of them, the highest
-// of the two durations, with its height scale. Nothing moves with the years, the duration or the voltage types,
-// so they are arranged once
+// Every year alone and all together, in both durations: the poles are arranged once, so nothing moves
 function poleReferences() {
   return [...eredes.years.map((year) => [year]), eredes.years].map((years) => ({
     value: (region, type) =>
@@ -561,8 +530,7 @@ function poleReferences() {
   }))
 }
 
-// Height scale in `years`, up to the highest value of the two durations (the same value has the same height in
-// both) or, with SCALE_OF, up to the highest value of the other measure in both durations
+// Height scale: the highest value of both durations (or, with SCALE_OF, of the other measure)
 function poleScaleValue(region, type, years = filters.years) {
   const own = highestOfDurations((durationType) => poleValue(region, type, durationType, years))
   const other = SCALE_OF[state.poleMeasure]
@@ -572,8 +540,6 @@ function poleScaleValue(region, type, years = filters.years) {
   )
   return d3.max(values) ?? own
 }
-
-
 
 // Value of a measure in the region, for the chosen years and the given types (the network: only its own type)
 function measureTotal(
@@ -629,9 +595,6 @@ function formatOrDash(value, unit = '') {
   return Number.isFinite(value) ? `${formatNumber(value)}${unit}` : '—'
 }
 
-// --- Popup ---
-
-// The region under the mouse or chosen; otherwise Portugal
 function showInfo() {
   const { focused, topCauses } = state
   const rows = [...popupMeasures(focused), ...networkRows(focused)]
@@ -713,7 +676,6 @@ function missingNote(region, measure) {
   return parts.length ? `Sem dados em ${parts.join(' e ')}` : null
 }
 
-// "Baixa e Média Tensão"; all → null
 function typesText(types) {
   if (types.length === POLE_TYPES.length) return null
   const names = types.map((type) => POLE_LABELS[type].replace(' Tensão', ''))

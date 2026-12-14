@@ -59,7 +59,8 @@ export function createRenderer(scene) {
   }
 
   function showPopup(key) {
-    for (const [name, popup] of Object.entries(popups)) popup.classList.toggle('visible', name === key)
+    for (const [name, popup] of Object.entries(popups))
+      popup.classList.toggle('visible', name === key)
   }
 
   function render(progress) {

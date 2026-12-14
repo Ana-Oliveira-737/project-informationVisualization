@@ -4,7 +4,7 @@ import { drawRows } from './info.js'
 const GAP = 14 // px to the cursor
 const EDGE_GAP = 4 // px to the window edge
 
-let card = null // created on first use
+let card = null
 
 // `content(d)`: {kind?, title, rows}, or null to show nothing
 export function setTooltip(selection, content) {

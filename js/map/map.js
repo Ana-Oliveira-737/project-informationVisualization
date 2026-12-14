@@ -8,14 +8,13 @@ const MAX_ZOOM = 60
 const ZOOM_DURATION = 750 // ms
 const ZOOM_FILL = 0.8 // share of the area the region fills
 const MUNICIPALITY_ZOOM = 2.5 // relative to the district zoom
-const HOME_TRIES = 5 // homeTransform
+const HOME_TRIES = 5
 const MAP_SCALE = 1.1 // relative to the free area
 // Maximum pole height (px) in each view; in a municipality view they grow with the zoom
 const COUNTRY_POLE_HEIGHT = 250
-// Width of the poles (× the base width): fixed, so it does not change with the height or the measure. The
-// same in the country and the district views
+// Pole width (× the base width), the same in every view and measure
 const POLE_WIDTH = 0.4
-// Numbers moved apart in the country view: closer than in the district view (digit width, space between them)
+// Country view: digit width (font sizes) and space between numbers (drawing units)
 const COUNTRY_SEPARATE = { charWidth: 0.55, gap: 0.2 }
 const DISTRICT_POLE_HEIGHT = 40
 const SELECTED_STROKE = 3
@@ -62,7 +61,6 @@ export function drawMap(
 
   const svg = d3.create('svg').attr('viewBox', [0, 0, width, height]).on('click', goBack)
 
-  // Map slightly larger than the free area: it grows sideways and upwards
   const grow = (value, from) => from + (value - from) * MAP_SCALE
   const path = tiltedProjection(country, [
     [grow(margin, width / 2), grow(top, bottom)],
@@ -76,8 +74,7 @@ export function drawMap(
     [width - margin, bottom],
   ]
   const center = [width / 2, (top + bottom) / 2]
-  // Where the chosen region is framed: between the popup and the panels (if there is room;
-  // otherwise left of the panels, or the whole window)
+  // Where the chosen region is framed: between the popup and the panels, if there is room
   const freeRight = width - sideWidth + margin
   const freeLeft = Math.max(margin, popupRight)
   const roomy = (left) => freeRight - left > width / 3
@@ -105,7 +102,6 @@ export function drawMap(
 
   const g = svg.append('g')
 
-  // Background (regions without data)
   g.append('path').attr('d', path(country)).style('fill', 'var(--land-color)')
 
   const districtPaths = drawRegions(g, districts, {
@@ -184,7 +180,6 @@ export function drawMap(
     refresh,
   }
 
-  // After the filters change
   function refresh(type) {
     color = durationColor(type)
     colorRegions()
@@ -234,7 +229,6 @@ export function drawMap(
     zoomTo(home, d3.zoomTransform(svg.node()).invert(center))
   }
 
-  // Popup: region under the mouse or the chosen one
   function hover(feature) {
     hovered = feature
     hoverOutline.attr('d', feature ? path(feature) : null)
@@ -319,9 +313,9 @@ export function drawMap(
     return fitTransform(path.bounds(feature))
   }
 
-  // The district with its poles (as drawn, with the current values), centered vertically in fitArea. If they do not fit there: moved down until the tops
-  // of its poles are inside the window (at most until the district touches the bottom of the window). If that is not
-  // enough, smaller (zoomed out, the poles shrink with the map), resting on the bottom of the window
+  // The district with its poles (as drawn now), centered vertically in fitArea. If they do not fit, moved down
+  // until the pole tops are inside the window (at most until the district touches the bottom); if that is not
+  // enough, zoomed out, resting on the bottom of the window
   function lowerToFit(district, transform) {
     if (!polesReady) return transform
     const name = district.properties.name
@@ -345,7 +339,9 @@ export function drawMap(
     const room = bottom - transform.apply([0, y1])[1]
     if (highest - room >= margin) {
       const dy = Math.min(Math.max(0, margin - highest), Math.max(0, room))
-      return dy > 0 ? d3.zoomIdentity.translate(transform.x, transform.y + dy).scale(transform.k) : transform
+      return dy > 0
+        ? d3.zoomIdentity.translate(transform.x, transform.y + dy).scale(transform.k)
+        : transform
     }
     // Share of the zoom (and of the pole heights) at which every pole top is inside the window
     const share = d3.min(
@@ -425,18 +421,15 @@ export function drawMap(
     return unionOf([countryBounds, [transform.invert([vx0, vy0]), transform.invert([vx1, vy1])]])
   }
 
-  // Whole country, resting on the bottom of the map area. If a district pole (always COUNTRY_POLE_HEIGHT px)
-  // leaves the window, the map shrinks until they fit
+  // Whole country, resting on the bottom of the map area, small enough for the poles to fit
   function homeTransform() {
     if (polesReady && homeScale()) {
-      // Fixed zoom for this measure
       home = fitBottom(top, homeScale())
       districtPoles.invalidate()
       return home
     }
     const transform = fitPoleTops()
     if (!polesReady || homeZoom() === 1) return transform
-    // Larger or smaller, for this measure (never larger than the whole country in the map area)
     home = fitBottom(top, transform.k * homeZoom())
     districtPoles.invalidate()
     return home
@@ -492,7 +485,7 @@ function drawRegions(parent, features, { path, onClick, onHover }) {
     .append('g')
     .attr('fill', 'transparent')
     .style('stroke', 'var(--map-outline-color)')
-    .attr('stroke-width', 1) // like the country outline
+    .attr('stroke-width', 1)
     .attr('stroke-linejoin', 'round')
     .attr('cursor', 'pointer')
     .selectAll('path')

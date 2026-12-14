@@ -2,11 +2,15 @@
   --text-color: #000000;
   --margin: 20px;
   --timeline-height: 105px;
-  --panel-scale: 0.8; /* panel scale */
+  --panel-scale: 0.8;
 
-  --outline-color: #6e6e6e; /* outlines and underlines */
+  --outline-color: #6e6e6e;
   --secondary-color: #ffffff;
-  --hover-color: color-mix(in srgb, var(--accent-color) 20%, var(--secondary-color)); /* light yellow */
+  --hover-color: color-mix(
+    in srgb,
+    var(--accent-color) 20%,
+    var(--secondary-color)
+  ); /* light yellow */
   --soft-hover-color: color-mix(in srgb, var(--hover-color) 50%, transparent); /* pill buttons */
   --faded-opacity: 0.4;
 
@@ -32,9 +36,8 @@
   --row-spacing: 4px; /* between rows */
 
   --accent-color: #facc15; /* card borders, energy in the story */
-  --accent-text-color: #000000; /* text on the accent */
+  --accent-text-color: #000000;
 
-  /* Cards */
   --card-border: 1px solid var(--accent-color);
   /* On screen, the same in the map and the story (zoomed cards divide them by their --zoom) */
   --card-radius: 18px;
@@ -50,7 +53,9 @@
   --land-color: #e2d9d0; /* regions without data */
   /* Opaque: shared borders are drawn twice (once per region) and must not get darker */
   --map-outline-color: #ab9b8b; /* warm taupe, between the land and the density browns */
-  --map-focus-color: var(--accent-color); /* borders of the region under the mouse and of the chosen one */
+  --map-focus-color: var(
+    --accent-color
+  ); /* borders of the region under the mouse and of the chosen one */
   --pole-shadow-color: rgb(70 40 15 / 0.3);
   /* Cause map: regions with no cause registered (legend "Sem causa registada") */
   --no-cause-color: #d6d6d6;
@@ -61,7 +66,7 @@
 
   /* Low, medium and high voltage */
   --type-1-color: #006494;
-  --type-2-color: #1B9400;
+  --type-2-color: #1b9400;
   --type-3-color: #fb6107;
   --number-color: #2b211c; /* dark warm brown: readable on every scale tone */
 }

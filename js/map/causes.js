@@ -1,7 +1,7 @@
 import { initOptionList } from './options.js'
 import { setTooltip } from './tooltip.js'
 
-// One color per cause, in order of frequency --- first to five
+// One color per cause, in order of frequency
 const CAUSE_COLORS = ['#EFE6F2', '#DECCE5', '#BD99CA', '#9C66AF', '#7B3294']
 export const ALL_CAUSES = 'all'
 const ALL_CAUSES_LABEL = 'Todas as causas'

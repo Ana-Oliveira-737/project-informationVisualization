@@ -19,9 +19,7 @@ export async function initChart() {
     value: eredes.yearFrequency(ids, year, POLE_TYPES, CHART_DURATION, d3.sum),
   }))
   // Bar heights (% of the chart): from 0 to a round value above the highest bar
-  const scale = d3
-    .scaleLinear([0, d3.max(totals, (d) => d.value) || 1], [0, 100])
-    .nice(CHART_TICKS)
+  const scale = d3.scaleLinear([0, d3.max(totals, (d) => d.value) || 1], [0, 100]).nice(CHART_TICKS)
 
   for (const { year, value } of totals) {
     const column = chart.appendChild(document.createElement('div'))
@@ -48,7 +46,9 @@ export async function initChart() {
   }
 
   const sync = () => show(document.body.classList.contains('show-chart'))
-  new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['class'] })
+  new MutationObserver(sync).observe(document.body, {
+    attributes: true,
+    attributeFilter: ['class'],
+  })
   sync()
 }
-

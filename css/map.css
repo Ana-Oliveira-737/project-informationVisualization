@@ -318,7 +318,6 @@ ul {
   }
 }
 
-/* Icons: density dots and poles */
 .icon.dots {
   background: linear-gradient(90deg, var(--density-light-color), var(--density-dark-color));
   mask: radial-gradient(circle, #000 1.6px, transparent 2.2px) 0 0 / 8px 8px;
@@ -338,7 +337,6 @@ ul {
   }
 }
 
-/* Long names wrap to the next line */
 .options.causes {
   & [role='option'] {
     gap: 10px;
@@ -355,10 +353,10 @@ ul {
 
   & .all {
     border-bottom: var(--card-border);
-    border-radius: calc(var(--item-radius) / var(--zoom, 1)) calc(var(--item-radius) / var(--zoom, 1)) 0 0;
+    border-radius: calc(var(--item-radius) / var(--zoom, 1))
+      calc(var(--item-radius) / var(--zoom, 1)) 0 0;
   }
 
-  /* Swatch like those of the duration scales */
   & .icon {
     box-sizing: border-box;
     width: var(--swatch-width);
@@ -418,7 +416,6 @@ ul {
   /* Its indicators can be chosen (the anchor lets the mouse through) */
   pointer-events: auto;
 
-  /* Like the titles of the other cards */
   & h3 {
     margin: 0 0 calc(var(--card-title-gap) / var(--zoom));
     font-size: var(--heading-font-size);

@@ -3,7 +3,7 @@ const DENSITY_URL = 'data/densidade.json' // INE
 
 export async function loadData() {
   const [topo, density] = await Promise.all([d3.json(DATA_URL), d3.json(DENSITY_URL)])
-  const geometries = topo.objects.concelhos.geometries // `concelhos`: object name in the TopoJSON file
+  const geometries = topo.objects.concelhos.geometries
 
   const municipalities = topojson.feature(topo, topo.objects.concelhos).features.map(fixWinding)
 

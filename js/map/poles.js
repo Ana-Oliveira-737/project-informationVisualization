@@ -14,7 +14,7 @@ const BAR_WIDTHS = [10, 8, 8]
 const POLE_SPACING = 12 // > widest crossbar
 const DIMMED_OPACITY = 0.15 // regions out of focus
 const ICON_HEIGHT = 30
-const VALUE_SIZE = 5 // ~10px on screen
+const VALUE_SIZE = 5 // room kept for each value in the arrangement (font size)
 const VALUE_GAP = 1
 const ZERO_SIZE = 4.5 // value 0, on the ground
 // Every value is drawn at one size (the poles keep room for VALUE_SIZE, so they do not move; separateValues
@@ -26,7 +26,7 @@ const CHAR_WIDTH = 0.68 // width of a digit, in font sizes
 const VALUE_PAD = 2 // between neighboring values
 const VALUE_LINE = VALUE_SIZE * 1.3
 const DESCENT = 0.25 // below the baseline (the comma)
-const SEPARATE_ROUNDS = 50 // separateValues
+const SEPARATE_ROUNDS = 50
 const [TEXT_ASCENT, TEXT_DESCENT] = [1.15, 0.4] // the whole text box (in font sizes), above and below the baseline
 const SEPARATE_GAP = 2 // drawing units, between values moved apart (the digit width is an estimate)
 const DEFAULT_SEPARATE = { charWidth: CHAR_WIDTH, gap: SEPARATE_GAP }
@@ -51,10 +51,9 @@ export function drawPoles(
     path,
     value,
     scaleValue = value,
-    // `[{ value, scale }]`: the poles the arrangement must hold, each with its height scale (by default the
-    // current ones). The tallest of each pole, as a share of its scale, is arranged
+    // `[{ value, scale }]`: the poles the arrangement must hold
     references = () => [{ value, scale: scaleValue }],
-    heightShare = () => 1, // tallest pole, × `maxHeight`
+    heightShare = () => 1,
     maxHeight,
     viewZoom,
     layer = () => 0,
@@ -63,10 +62,9 @@ export function drawPoles(
     width = null,
     scaleByLayer = false,
     unitHeight = () => null, // fixed height (px) of 1 unit, instead of the highest value at `maxHeight`
-    // Numbers moved apart: estimated digit width (in font sizes) and the space between them (drawing units)
-    // An object, or a function that gives it (it may change with the measure; null: these defaults)
+    // {charWidth, gap}, or a function that gives it (null: the defaults)
     separate = DEFAULT_SEPARATE,
-    maxRise = () => null, // px: highest a number goes above its pole; beyond that it moves sideways (null: no limit)
+    maxRise = () => null, // px above its pole; beyond that the numbers move sideways
   },
 ) {
   // Widths to try in this view. `width`: always that one, whatever the height of the poles
@@ -79,7 +77,7 @@ export function drawPoles(
     poles: POLE_TYPES.map((bars) => ({ bars, value: NaN })),
   }))
   const itemOf = new Map(items.map((d) => [d.feature, d]))
-  let measuredTypes = POLE_TYPES // while arranging
+  let measuredTypes = POLE_TYPES
   for (const d of items) {
     for (const p of d.poles) p.item = d
     d.measure = (fit, option) => layoutGroup(d, fit, option, measuredTypes).extent
@@ -258,7 +256,6 @@ export function drawPoles(
         pending.delete(layerItems)
       }
     }
-    // Back (north) ones first
     for (const groupsOf of [poleGroups, valueGroups])
       groupsOf.sort((a, b) => (a.base?.[1] ?? 0) - (b.base?.[1] ?? 0))
     placeGroups()
@@ -366,8 +363,7 @@ export function drawPoles(
           if (a.x + a.half - (b.x - b.half) <= SEPARATE_EPSILON * a.scale) continue
           // Still touching: one rises above the other, the one that ends up closest to its own pole
           const above = (label, other) => other.top - label.height - spacing.gap * label.scale
-          const [riser, other] =
-            a.start - above(a, b) <= b.start - above(b, a) ? [a, b] : [b, a]
+          const [riser, other] = a.start - above(a, b) <= b.start - above(b, a) ? [a, b] : [b, a]
           const top = Math.max(riser.highest, above(riser, other))
           moved ||= top !== riser.top
           riser.top = top
@@ -422,7 +418,6 @@ export function drawPoles(
     return { settings, viewKey, keyOf }
   }
 
-  // Follow the map zoom without distortion
   function placeGroups(transform = lastTransform) {
     lastTransform = transform
     if (!transform) return
@@ -440,7 +435,6 @@ export function drawPoles(
     const numbers = values.filter(isIncluded)
     drawn.selectAll('.glyph').remove()
     numbers.selectAll('.value').remove()
-    // White outline, visible over light and dark terrain
     drawGlyph(drawn, heightOf)
       .style('fill', 'var(--secondary-color)')
       .attr('vector-effect', 'non-scaling-stroke')
@@ -501,8 +495,6 @@ export function drawPoles(
     const shift = (groundLeft + groundRight) / 2
     for (const position of [...positions, ...zeroAt]) position.x -= shift
 
-    // Space reserved for each value in the arrangement: above the poles and the zeros below it, rising if it
-    // touches a neighbor's
     const size = VALUE_SIZE * labelScale
     const line = VALUE_LINE * labelScale
     const gap = VALUE_GAP * labelScale
@@ -557,9 +549,7 @@ export function drawPoles(
     }
   }
 
-  // Drawn values: upright, VALUE_GAP above their own pole (`valueY` from layoutGroup is only the space reserved in
-  // the arrangement). In a group they share the largest size in VALUE_SCALES at which none touches a neighbor's
-  // value or pole.
+  // Values VALUE_GAP above their own pole, at the largest size in VALUE_SCALES where none touches a neighbor
   function placeValues(positions, { poleScale, labelScale }) {
     const standing = positions.filter(({ pole }) => pole.value !== 0)
     const barWidth = BAR_WIDTHS[0] * poleScale

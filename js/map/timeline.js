@@ -1,4 +1,3 @@
-
 const ALL = 'all'
 const ALL_LABEL = 'Tudo'
 // Text color of unchosen years, from the lowest to the highest value
@@ -16,7 +15,7 @@ const VALUE_SPACE = '1rem' // line-height of .year .value
 export function initTimeline(container, { years, onChange, onModeChange }) {
   let selected = new Set([years[0]])
   let beforeAll = null // years chosen before clicking "Tudo"
-  let values = new Map() // year → value
+  let values = new Map()
   let extent = [NaN, NaN] // of the color and weight scale
   const activeYears = () => years.filter((year) => selected.has(year))
   const allSelected = () => selected.size === years.length
@@ -114,11 +113,10 @@ export function initTimeline(container, { years, onChange, onModeChange }) {
       )
   }
 
-  // `valueOf(year)`: bar height; `formatShort`: value above the bar; `scaleValues`: values that set the color and
-  // weight scale (by default, those of the bars)
-  function setBars(valueOf, formatShort, scaleValues) {
+  // `valueOf(year)`: bar height, color and weight; `formatShort`: value above the bar
+  function setBars(valueOf, formatShort) {
     values = new Map(years.map((year) => [year, valueOf(year)]))
-    extent = d3.extent(scaleValues ?? values.values())
+    extent = d3.extent(values.values())
     const height = d3.scaleLinear([0, d3.max(values.values()) || 1], [0, 1])
     const hasValue = (d) => d !== ALL && Number.isFinite(values.get(d))
     bars.style('height', (d) =>

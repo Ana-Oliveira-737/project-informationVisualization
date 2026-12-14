@@ -12,13 +12,12 @@ const HOME_TRIES = 5 // homeTransform
 const MAP_SCALE = 1.1 // relative to the free area
 // Maximum pole height (px) in each view; in a municipality view they grow with the zoom
 const COUNTRY_POLE_HEIGHT = 250
-// Width of the country view poles (× the base width): fixed, so it does not change with the height
-const COUNTRY_POLE_WIDTH = 0.4
+// Width of the poles (× the base width): fixed, so it does not change with the height or the measure. The
+// same in the country and the district views
+const POLE_WIDTH = 0.4
 // Numbers moved apart in the country view: closer than in the district view (digit width, space between them)
 const COUNTRY_SEPARATE = { charWidth: 0.55, gap: 0.2 }
 const DISTRICT_POLE_HEIGHT = 40
-// Poles in the district view: wider than in the country view (× the base widths, the largest that fits)
-const DISTRICT_POLE_WIDTH = 1.5
 const SELECTED_STROKE = 3
 const HOVER_STROKE = 2
 // Density dots grow with the zoom, but less (1 = like the map, 0 = fixed)
@@ -32,6 +31,7 @@ export function drawMap(
     top,
     bottom,
     sideWidth,
+    popupRight = 0, // right edge of the popup on the left (0: none)
     obstacles,
     value,
     scaleValue,
@@ -74,10 +74,17 @@ export function drawMap(
     [width - margin, bottom],
   ]
   const center = [width / 2, (top + bottom) / 2]
-  // Where the chosen region is framed: left of the panels (if there is room)
+  // Where the chosen region is framed: between the popup and the panels (if there is room;
+  // otherwise left of the panels, or the whole window)
   const freeRight = width - sideWidth + margin
-  const fitArea =
-    freeRight - margin > width / 3
+  const freeLeft = Math.max(margin, popupRight)
+  const roomy = (left) => freeRight - left > width / 3
+  const fitArea = roomy(freeLeft)
+    ? [
+        [freeLeft, top],
+        [freeRight, bottom],
+      ]
+    : roomy(margin)
       ? [
           [margin, top],
           [freeRight, bottom],
@@ -126,7 +133,7 @@ export function drawMap(
   const districtPoles = drawPoles(svg, districts, {
     path,
     maxHeight: COUNTRY_POLE_HEIGHT,
-    width: COUNTRY_POLE_WIDTH,
+    width: POLE_WIDTH,
     separate: COUNTRY_SEPARATE,
     value,
     scaleValue,
@@ -149,7 +156,7 @@ export function drawMap(
     layer: (d) => d.properties.district,
     scaleByLayer: true, // the tallest pole of each district at the maximum height
     sameWidth: true,
-    widthFactor: DISTRICT_POLE_WIDTH,
+    width: POLE_WIDTH,
     viewZoom: (d) => districtTransform(districtOf(d)).k,
     view: (d) => visibleArea(districtTransform(districtOf(d))),
   })
@@ -355,6 +362,7 @@ export function drawMap(
       )
       const poleBoxes = municipalityPoles.bounds(
         (c) => c.properties.district === district.properties.name,
+        { current: true },
       )
       siblings.forEach((c, i) => {
         ratio = Math.min(ratio, fitScale(unionOf([path.bounds(c), poleBoxes[i]])) / kd)
@@ -366,7 +374,7 @@ export function drawMap(
   function municipalityBox(municipality) {
     return unionOf([
       path.bounds(municipality),
-      ...municipalityPoles.bounds((d) => d === municipality),
+      ...municipalityPoles.bounds((d) => d === municipality, { current: true }),
     ])
   }
 

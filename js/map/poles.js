@@ -28,7 +28,7 @@ const VALUE_LINE = VALUE_SIZE * 1.3
 const DESCENT = 0.25 // below the baseline (the comma)
 const SEPARATE_ROUNDS = 50 // separateValues
 const [TEXT_ASCENT, TEXT_DESCENT] = [1.15, 0.4] // the whole text box (in font sizes), above and below the baseline
-const SEPARATE_GAP = 0.6 // drawing units, between values moved apart
+const SEPARATE_GAP = 2 // drawing units, between values moved apart (the digit width is an estimate)
 const SEPARATE_EPSILON = 0.01 // drawing units: closer than this, they do not move
 
 // Widths to try, from preferred to last (the pole shrinks as a whole, without distortion; the height does not
@@ -59,7 +59,6 @@ export function drawPoles(
     layer = () => 0,
     view,
     sameWidth = false,
-    widthFactor = 1,
     width = null,
     scaleByLayer = false,
     unitHeight = () => null, // fixed height (px) of 1 unit, instead of the highest value at `maxHeight`
@@ -67,11 +66,8 @@ export function drawPoles(
     separate = { charWidth: CHAR_WIDTH, gap: SEPARATE_GAP },
   },
 ) {
-  // Widths to try in this view (`widthFactor` × the base ones: wider poles where the view is closer). `width`:
-  // always that one, whatever the height of the poles
-  const scaleOptions = width
-    ? [{ poleScale: width, labelScale: 1 }]
-    : SCALE_OPTIONS.map((option) => ({ ...option, poleScale: option.poleScale * widthFactor }))
+  // Widths to try in this view. `width`: always that one, whatever the height of the poles
+  const scaleOptions = width ? [{ poleScale: width, labelScale: 1 }] : SCALE_OPTIONS
   const items = features.map((feature) => ({
     feature,
     anchor: path.centroid(feature),
@@ -127,8 +123,9 @@ export function drawPoles(
       shownTypes = POLE_TYPES.filter((type) => types.includes(type))
       setValues(options)
     },
-    // Boxes (on the map) of the groups of the given regions
-    bounds(isIncluded) {
+    // Boxes (on the map) of the groups of the given regions: with the `references` or,
+    // `current`, with the poles as drawn now
+    bounds(isIncluded, { current = false } = {}) {
       const included = items.filter((d) => isIncluded(d.feature))
       arrangePending(layers.filter((layerItems) => layerItems.some((d) => isIncluded(d.feature))))
       return included.map((d) => {
@@ -140,7 +137,7 @@ export function drawPoles(
         } = d
         const { left, right, top } = referenceExtent(d)
         return [
-          [x + left * mapScale, y + top * mapScale],
+          [x + left * mapScale, y + (current ? currentTop(d) : top) * mapScale],
           [x + right * mapScale, y],
         ]
       })
@@ -162,9 +159,7 @@ export function drawPoles(
     currentExtentPx(feature) {
       const d = itemOf.get(feature)
       arrangePending(layers.filter((layerItems) => layerItems.includes(d)))
-      const shown = d.poles.filter((p) => isShownIn(p, shownTypes))
-      const top = d3.min(shown, (p) => Math.min(-heightOf(p), p.valueY - TEXT_SIZE * TEXT_ASCENT))
-      return { base: d.base, top: (top ?? 0) * PX_PER_UNIT }
+      return { base: d.base, top: currentTop(d) * PX_PER_UNIT }
     },
     update({ isVisible: visible, selected = null }) {
       isVisible = visible
@@ -208,6 +203,12 @@ export function drawPoles(
         return layerItems.map((d) => [d, max])
       }),
     )
+  }
+
+  // Top of a group as drawn now (drawing units, from its base): its poles and their numbers
+  function currentTop(d) {
+    const shown = d.poles.filter((p) => isShownIn(p, shownTypes))
+    return d3.min(shown, (p) => Math.min(-heightOf(p), p.valueY - TEXT_SIZE * TEXT_ASCENT)) ?? 0
   }
 
   // Each pole's tallest reference, as a share of its scale (`referenceShare`), and its number (`referenceLabel`)
@@ -307,26 +308,38 @@ export function drawPoles(
     return layerItems[0].option.poleScale
   }
 
-  // No value touches another (also of another group): the touching ones move sideways, apart, as little as possible.
-  // The poles do not move
+  // No value touches another (also of another group). The touching ones move sideways, apart,
+  // but only a little: each stays above its own pole (or a digit away). If that is not enough, one
+  // rises above the other (the one that ends up closest to its pole). The poles do not move
   function separateValues(layerItems) {
     const labels = layerItems.flatMap((d) =>
       d.poles
         .filter((p) => isShownIn(p, shownTypes) && p.label)
         .map((p) => {
-          const size = TEXT_SIZE
           const scale = d.mapScale // drawing units → map
+          const x = d.base[0] + p.x * scale // above its pole, on the map
+          const width = p.label.length * separate.charWidth * TEXT_SIZE
+          const half = (width / 2 + separate.gap / 2) * scale
+          const digit = separate.charWidth * TEXT_SIZE * scale
+          // Right above its pole
+          const top = d.base[1] + (p.valueY - TEXT_ASCENT * TEXT_SIZE) * scale
           return {
             p,
             d,
             scale,
-            x: d.base[0] + p.x * scale, // center, on the map
-            half: ((p.label.length * separate.charWidth * size) / 2 + separate.gap / 2) * scale,
-            top: d.base[1] + (p.valueY - TEXT_ASCENT * size) * scale,
-            bottom: d.base[1] + (p.valueY + TEXT_DESCENT * size) * scale,
+            x,
+            half,
+            // Farthest it moves sideways: its pole stays under the number, or at most a digit away
+            reach: Math.max(0, half - (BAR_WIDTHS[0] * d.option.poleScale * scale) / 2) + digit,
+            poleX: x,
+            top,
+            start: top,
+            height: (TEXT_ASCENT + TEXT_DESCENT) * TEXT_SIZE * scale,
           }
         }),
     )
+    const clamp = (label, x) =>
+      Math.max(label.poleX - label.reach, Math.min(label.poleX + label.reach, x))
     for (let round = 0; round < SEPARATE_ROUNDS; round++) {
       let moved = false
       labels.sort((a, b) => a.x - b.x)
@@ -335,16 +348,27 @@ export function drawPoles(
           const [a, b] = [labels[i], labels[j]]
           const overlap = a.x + a.half - (b.x - b.half)
           if (overlap <= SEPARATE_EPSILON * a.scale) continue
-          if (a.bottom <= b.top || b.bottom <= a.top) continue
-          const push = overlap / 2
-          a.x -= push
-          b.x += push
+          if (a.top + a.height <= b.top || b.top + b.height <= a.top) continue
+          // Sideways, within reach
+          const [ax, bx] = [clamp(a, a.x - overlap / 2), clamp(b, b.x + overlap / 2)]
+          moved ||= ax !== a.x || bx !== b.x
+          a.x = ax
+          b.x = bx
+          if (a.x + a.half - (b.x - b.half) <= SEPARATE_EPSILON * a.scale) continue
+          // Still touching: one rises above the other, the one that ends up closest to its own pole
+          const above = (label, other) => other.top - label.height - separate.gap * label.scale
+          const [riser, other] =
+            a.start - above(a, b) <= b.start - above(b, a) ? [a, b] : [b, a]
+          riser.top = above(riser, other)
           moved = true
         }
       if (!moved) break
     }
     for (const d of layerItems) for (const p of d.poles) p.valueDx = 0
-    for (const { p, d, scale, x } of labels) p.valueDx = (x - d.base[0]) / scale - p.x
+    for (const { p, d, scale, x, top } of labels) {
+      p.valueDx = (x - d.base[0]) / scale - p.x
+      p.valueY = (top - d.base[1]) / scale + TEXT_ASCENT * TEXT_SIZE
+    }
   }
 
   // Extent of a group with the `reference` values of all voltage types, as arranged with them

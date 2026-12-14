@@ -87,6 +87,7 @@ async function main() {
   filters.years = timeline.years
 
   addListeners()
+  addCollapseButtons()
   showNetworkWhenLoaded()
   showColorMode()
   updateCauses()
@@ -129,11 +130,45 @@ function addListeners() {
   window.addEventListener('resize', debounce(render, RESIZE_DELAY))
 }
 
+// An arrow on each card (popup, side panel, timeline) hides all but its title, and shows it again
+function addCollapseButtons() {
+  const cards = [ui.info, ...ui.sidePanel.querySelectorAll(':scope > .panel'), ui.timeline]
+  for (const card of cards) {
+    const button = document.createElement('button')
+    button.className = 'collapse'
+    button.type = 'button'
+    button.tabIndex = -1
+    button.addEventListener('mousedown', (event) => event.preventDefault())
+    button.addEventListener('click', () => {
+      setCollapsed(card, button, !card.classList.contains('collapsed'))
+      if (card === ui.info) fitInfo()
+    })
+    setCollapsed(card, button, false)
+    card.append(button)
+  }
+}
+
+function setCollapsed(card, button, collapsed) {
+  card.classList.toggle('collapsed', collapsed)
+  button.setAttribute('aria-expanded', !collapsed)
+  button.setAttribute('aria-label', collapsed ? 'Mostrar' : 'Esconder')
+}
+
+// Runs `fn` with every card open: the sizes are measured with all their content, so they do not change
+// when a card is hidden
+function withCardsOpen(fn) {
+  const collapsed = [...document.querySelectorAll('.map-view .panel.collapsed')]
+  for (const card of collapsed) card.classList.remove('collapsed')
+  const result = fn()
+  for (const card of collapsed) card.classList.add('collapsed')
+  return result
+}
+
 // Large files: loaded without delaying the map
 async function showNetworkWhenLoaded() {
   try {
     state.network = await loadNetwork(data.municipalities)
-    if (SCALE_OF[state.poleMeasure]) state.map.refresh(filters.durationType) // scale of a network measure
+    if (SCALE_OF[state.poleMeasure]) state.map.refresh(filters.durationType) // measures of the network
     showInfo()
   } catch (error) {
     console.error('E-Redes, network:', error)
@@ -164,6 +199,7 @@ function render() {
     top: margin,
     bottom: timelineBox.top - margin / 2,
     sideWidth: sideBox.width + 2 * margin,
+    popupRight: ui.info.getBoundingClientRect().right + margin,
     obstacles: [...[timelineBox, sideBox].map(corners), popup],
     value: poleValue,
     scaleValue: poleScaleValue,
@@ -255,6 +291,12 @@ function updateTimeline() {
 // One scale for the cards: from the window (0.8 at 1280×800), smaller if the side panel would need a scroll.
 // → whether it changed
 function fitSidePanel() {
+  const changed = withCardsOpen(fitSidePanelOpen)
+  fitInfo()
+  return changed
+}
+
+function fitSidePanelOpen() {
   const root = document.documentElement.style
   const scale = Math.min(
     UI_SCALE_MAX,
@@ -291,8 +333,7 @@ function fitSidePanel() {
   state.panelScale = fitted
   root.setProperty('--side-width', `${ui.sidePanel.getBoundingClientRect().width}px`)
   root.setProperty('--timeline-left', `${ui.info.getBoundingClientRect().right + readMargin()}px`)
-  fitTimeline()
-  fitInfo()
+  fitTimelineOpen()
   return changed
 }
 
@@ -304,6 +345,11 @@ function fitInfo() {
   const margin = readMargin()
   const body = ui.info.querySelector('.body')
   body.style.removeProperty('--body-scale')
+  // Hidden: only its title, at its own height
+  if (ui.info.classList.contains('collapsed')) {
+    ui.info.style.removeProperty('height')
+    return
+  }
   const top = margin
   const timeline = ui.timeline.getBoundingClientRect()
   const beside = ui.info.getBoundingClientRect().right + margin / 2 <= timeline.left
@@ -324,6 +370,10 @@ function fitInfo() {
 
 // If the years do not fit between the popup and the side panel, the timeline shrinks
 function fitTimeline() {
+  withCardsOpen(fitTimelineOpen)
+}
+
+function fitTimelineOpen() {
   const node = ui.timeline
   node.style.removeProperty('--timeline-scale')
   const root = getComputedStyle(document.documentElement)
@@ -453,18 +503,14 @@ function poleValue(region, type, durationType = filters.durationType, years = fi
 const SCALE_OF = {
   clientsPerPole: 'frequency',
   clientsPerTransformer: 'frequency',
-  duration: 'transformers',
 }
 
 // Initial zoom of the country view per measure (or per duration), × the zoom where the poles of every year fit
 // (above 1, the tallest of some years may leave the window; never larger than the whole country in the map area).
 // "Interruptions per client", short: 1, so no year leaves the window; long: its poles are low, so the map fills
-// the area. "Time without power": between
-// the zooms of "interruptions per client" and "transformer stations". "Clients per transformer station": the
-// map fills the area, as for "interruptions per client", long
+// the area. "Clients per transformer station": the map fills the area, as for "interruptions per client", long
 const HOME_ZOOM = {
   frequency: { short: 1, long: 1.5 },
-  duration: 1.04,
   clientsPerTransformer: 1.1,
 }
 
@@ -481,13 +527,13 @@ const DISTRICT_UNIT_HEIGHT = {
   frequency: 2,
   clientsPerPole: 2,
   clientsPerTransformer: 2,
-  duration: 0.5,
+  duration: 0.1,
   transformers: 0.5,
   poles: 0.02,
 }
 
-// Tallest pole per measure, × the maximum height ("transformer stations": 200 px of 250; "time without power"
-// shares their scale, so the same)
+// Tallest pole per measure, × the maximum height ("transformer stations" and "time without power": 200 px
+// of 250)
 const HEIGHT_SHARE = { transformers: 0.8, duration: 0.8 }
 
 // Highest value of `valueOf(durationType)` in the two durations
@@ -512,34 +558,12 @@ function poleScaleValue(region, type, years = filters.years) {
   const own = highestOfDurations((durationType) => poleValue(region, type, durationType, years))
   const other = SCALE_OF[state.poleMeasure]
   if (!other) return own
-  const factor = NETWORK_MEASURES.includes(other) ? sumFactor(years) : 1
-  const values = DURATION_TYPES.map(
-    (durationType) => measureTotal(region, other, [type], durationType, years) * factor,
+  const values = DURATION_TYPES.map((durationType) =>
+    measureTotal(region, other, [type], durationType, years),
   )
-  return d3.max(values) ?? own // its own until the other is loaded
+  return d3.max(values) ?? own
 }
 
-// The poles show the sum of the years, but the network (the scale of some measures) is the same every year: with
-// several years, the scale grows so that the tallest pole is as tall as the tallest of those years on its own
-// (never shorter than with one of them)
-function sumFactor(years) {
-  if (years.length < 2) return 1
-  const key = `${state.poleMeasure}|${years}`
-  if (state.sumFactor?.key !== key) {
-    const highest = (someYears) =>
-      d3.max(data.districts, (district) =>
-        d3.max(POLE_TYPES, (type) =>
-          highestOfDurations((durationType) => poleValue(district, type, durationType, someYears)),
-        ),
-      )
-    const highestYear = d3.max(years, (year) => highest([year]))
-    state.sumFactor = { key, value: Math.max(1, highest(years) / highestYear) || 1 }
-  }
-  return state.sumFactor.value
-}
-
-// Measures of the network (the same in every year)
-const NETWORK_MEASURES = ['poles', 'transformers', 'clientsPerPole', 'clientsPerTransformer']
 
 
 // Value of a measure in the region, for the chosen years and the given types (the network: only its own type)

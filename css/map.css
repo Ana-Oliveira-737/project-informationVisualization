@@ -172,6 +172,79 @@ ul {
   font-size: var(--panel-font-size);
 }
 
+/* Arrow on each card: hides all but its title (main.js) */
+.map-view .panel {
+  position: relative;
+
+  /* Room for the arrow beside the title */
+  & > :is(h3, .header, .caption) {
+    padding-right: calc(32px * var(--panel-scale) / var(--zoom, 1));
+  }
+
+  &.collapsed {
+    height: auto;
+
+    & > :not(h3, .header, .caption, .collapse) {
+      display: none;
+    }
+  }
+}
+
+.side-panel > .causes-card.collapsed {
+  flex: none;
+}
+
+/* The timeline closes to the left, against the popup */
+#timeline.collapsed {
+  height: auto;
+  margin-left: 0;
+
+  & > :not(.caption, .collapse) {
+    display: none;
+  }
+}
+
+.collapse {
+  /* The same size on screen in every card (the timeline may be smaller than the panels) */
+  --size: calc(var(--panel-scale) / var(--zoom, 1));
+  position: absolute;
+  top: calc(8px * var(--size));
+  right: calc(8px * var(--size));
+  display: grid;
+  place-items: center;
+  width: calc(28px * var(--size));
+  height: calc(28px * var(--size));
+  border-radius: var(--pill-radius);
+  color: var(--text-color);
+
+  &:hover {
+    background: var(--hover-color);
+  }
+
+  /* Chevron: up when open (hide), down when hidden (show) */
+  &::before {
+    content: '';
+    width: calc(8px * var(--size));
+    height: calc(8px * var(--size));
+    border-left: calc(2px * var(--size)) solid;
+    border-top: calc(2px * var(--size)) solid;
+    transform: translateY(calc(2px * var(--size))) rotate(45deg);
+  }
+
+  &[aria-expanded='false']::before {
+    transform: translateY(calc(-2px * var(--size))) rotate(225deg);
+  }
+
+  /* Timeline: left when open (it closes to the left), right when hidden */
+  #timeline > &::before {
+    transform: translateX(calc(2px * var(--size))) rotate(-45deg);
+  }
+
+  #timeline > &[aria-expanded='false']::before {
+    transform: translateX(calc(-2px * var(--size))) rotate(135deg);
+  }
+}
+
 /* Panel options and the density button: icon and text side by side */
 .options [role='option'],
 .layer-toggle {

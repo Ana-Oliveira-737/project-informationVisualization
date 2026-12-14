@@ -17,9 +17,9 @@ const ICON_HEIGHT = 30
 const VALUE_SIZE = 5 // ~10px on screen
 const VALUE_GAP = 1
 const ZERO_SIZE = 4.5 // value 0, on the ground
-// Every value is drawn at one size, a little larger than the room the poles keep for them
-// (the poles do not move; separateValues keeps them apart)
-const TEXT_SIZE = VALUE_SIZE * 1.15
+// Every value is drawn at one size (the poles keep room for VALUE_SIZE, so they do not move; separateValues
+// keeps the values apart)
+const TEXT_SIZE = 4
 const ZERO_GAP = 3 // to the last pole
 const NARROW_FIT = 0.55
 const CHAR_WIDTH = 0.68 // width of a digit, in font sizes
@@ -29,6 +29,7 @@ const DESCENT = 0.25 // below the baseline (the comma)
 const SEPARATE_ROUNDS = 50 // separateValues
 const [TEXT_ASCENT, TEXT_DESCENT] = [1.15, 0.4] // the whole text box (in font sizes), above and below the baseline
 const SEPARATE_GAP = 2 // drawing units, between values moved apart (the digit width is an estimate)
+const DEFAULT_SEPARATE = { charWidth: CHAR_WIDTH, gap: SEPARATE_GAP }
 const SEPARATE_EPSILON = 0.01 // drawing units: closer than this, they do not move
 
 // Widths to try, from preferred to last (the pole shrinks as a whole, without distortion; the height does not
@@ -63,7 +64,9 @@ export function drawPoles(
     scaleByLayer = false,
     unitHeight = () => null, // fixed height (px) of 1 unit, instead of the highest value at `maxHeight`
     // Numbers moved apart: estimated digit width (in font sizes) and the space between them (drawing units)
-    separate = { charWidth: CHAR_WIDTH, gap: SEPARATE_GAP },
+    // An object, or a function that gives it (it may change with the measure; null: these defaults)
+    separate = DEFAULT_SEPARATE,
+    maxRise = () => null, // px: highest a number goes above its pole; beyond that it moves sideways (null: no limit)
   },
 ) {
   // Widths to try in this view. `width`: always that one, whatever the height of the poles
@@ -312,15 +315,17 @@ export function drawPoles(
   // but only a little: each stays above its own pole (or a digit away). If that is not enough, one
   // rises above the other (the one that ends up closest to its pole). The poles do not move
   function separateValues(layerItems) {
+    const spacing = (typeof separate === 'function' ? separate() : separate) ?? DEFAULT_SEPARATE
+    const riseLimit = maxRise()
     const labels = layerItems.flatMap((d) =>
       d.poles
         .filter((p) => isShownIn(p, shownTypes) && p.label)
         .map((p) => {
           const scale = d.mapScale // drawing units → map
           const x = d.base[0] + p.x * scale // above its pole, on the map
-          const width = p.label.length * separate.charWidth * TEXT_SIZE
-          const half = (width / 2 + separate.gap / 2) * scale
-          const digit = separate.charWidth * TEXT_SIZE * scale
+          const width = p.label.length * spacing.charWidth * TEXT_SIZE
+          const half = (width / 2 + spacing.gap / 2) * scale
+          const digit = spacing.charWidth * TEXT_SIZE * scale
           // Right above its pole
           const top = d.base[1] + (p.valueY - TEXT_ASCENT * TEXT_SIZE) * scale
           return {
@@ -334,13 +339,17 @@ export function drawPoles(
             poleX: x,
             top,
             start: top,
+            // Highest top (map units): `riseLimit` px above its place
+            highest: riseLimit == null ? -Infinity : top - (riseLimit * scale) / PX_PER_UNIT,
             height: (TEXT_ASCENT + TEXT_DESCENT) * TEXT_SIZE * scale,
           }
         }),
     )
     const clamp = (label, x) =>
       Math.max(label.poleX - label.reach, Math.min(label.poleX + label.reach, x))
-    for (let round = 0; round < SEPARATE_ROUNDS; round++) {
+    // With a rise limit, more rounds: the numbers spread sideways step by step
+    const rounds = riseLimit == null ? SEPARATE_ROUNDS : SEPARATE_ROUNDS * 10
+    for (let round = 0; round < rounds; round++) {
       let moved = false
       labels.sort((a, b) => a.x - b.x)
       for (let i = 0; i < labels.length; i++)
@@ -356,10 +365,17 @@ export function drawPoles(
           b.x = bx
           if (a.x + a.half - (b.x - b.half) <= SEPARATE_EPSILON * a.scale) continue
           // Still touching: one rises above the other, the one that ends up closest to its own pole
-          const above = (label, other) => other.top - label.height - separate.gap * label.scale
+          const above = (label, other) => other.top - label.height - spacing.gap * label.scale
           const [riser, other] =
             a.start - above(a, b) <= b.start - above(b, a) ? [a, b] : [b, a]
-          riser.top = above(riser, other)
+          const top = Math.max(riser.highest, above(riser, other))
+          moved ||= top !== riser.top
+          riser.top = top
+          if (riser.top + riser.height <= other.top) continue
+          // It may not rise that much: both move sideways until they no longer touch, beyond their reach
+          const rest = a.x + a.half - (b.x - b.half)
+          a.x -= rest / 2
+          b.x += rest / 2
           moved = true
         }
       if (!moved) break

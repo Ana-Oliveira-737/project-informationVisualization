@@ -38,6 +38,8 @@ export function drawMap(
     references,
     homeZoom = () => 1,
     homeScale = () => null,
+    maxRise = () => null, // px: highest a number goes above its pole, for this measure (null: no limit)
+    districtSpacing = () => null, // numbers moved apart in the district view, for this measure (null: default)
     heightShare = () => 1,
     districtUnitHeight = () => null,
     colorValue,
@@ -135,6 +137,7 @@ export function drawMap(
     maxHeight: COUNTRY_POLE_HEIGHT,
     width: POLE_WIDTH,
     separate: COUNTRY_SEPARATE,
+    maxRise,
     value,
     scaleValue,
     references,
@@ -153,6 +156,8 @@ export function drawMap(
     references,
     heightShare,
     unitHeight: districtUnitHeight,
+    separate: districtSpacing,
+    maxRise,
     layer: (d) => d.properties.district,
     scaleByLayer: true, // the tallest pole of each district at the maximum height
     sameWidth: true,

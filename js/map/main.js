@@ -206,6 +206,8 @@ function render() {
     references: poleReferences,
     homeZoom: () => homeZoom(state.poleMeasure, filters.durationType),
     homeScale: () => HOME_SCALE[state.poleMeasure] ?? null,
+    districtSpacing: () => DISTRICT_SPACING[state.poleMeasure] ?? null,
+    maxRise: () => MAX_RISE[state.poleMeasure] ?? null,
     heightShare: () => HEIGHT_SHARE[state.poleMeasure] ?? 1,
     districtUnitHeight: () => DISTRICT_UNIT_HEIGHT[state.poleMeasure] ?? null,
     colorValue,
@@ -512,12 +514,19 @@ const SCALE_OF = {
 const HOME_ZOOM = {
   frequency: { short: 1, long: 1.5 },
   clientsPerTransformer: 1.1,
+  duration: 1.04,
 }
 
 function homeZoom(measure, durationType) {
   const zoom = HOME_ZOOM[measure] ?? 1
   return typeof zoom === 'number' ? zoom : zoom[durationType]
 }
+// Numbers moved apart in the district view, for these measures: digit width as drawn (in font sizes; the
+// widest digits) and the space between them (drawing units). The default overestimates both, so the numbers
+// rose more than they needed
+const DISTRICT_SPACING = { duration: { charWidth: 0.5, gap: 0.55 } }
+// Highest a number goes above its pole (px), for these measures; beyond that, the touching ones move sideways
+const MAX_RISE = { duration: 5 }
 // Initial zoom of the country view, fixed (not relative to the poles)
 const HOME_SCALE = { poles: 0.5 }
 

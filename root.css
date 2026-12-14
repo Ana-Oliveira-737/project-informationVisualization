@@ -47,8 +47,8 @@
   --density-dark-color: #6c584c;
 
   /* Low, medium and high voltage (low also in the timeline bars) */
-  --type-1-color: #fed026;
-  --type-2-color: #f08a24;
-  --type-3-color: #b8441e;
+  --type-1-color: #006494;
+  --type-2-color: #1B9400;
+  --type-3-color: #fb6107;
   --number-color: #aba370;
 }

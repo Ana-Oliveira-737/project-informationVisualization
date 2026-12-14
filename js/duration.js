@@ -1,24 +1,23 @@
 import { initOptionList } from './options.js'
 
 const DURATIONS = {
-  short: {
-    label: 'Duração breve',
-    detail: 'de 0 a 3 minutos',
-    note: 'Sem dados em baixa tensão',
-    interpolator: d3.interpolateBlues,
-    domain: [0, 3],
-  },
-  long: {
-    label: 'Duração longa',
-    detail: 'mais de 3 minutos',
-    interpolator: d3.interpolateRgbBasis(['#f0ead2', '#dde58f', '#adc178', '#a98467', '#6c584c']),
-    domain: [3, 300],
-  },
-}
-const SCALE_STEPS = 10
+  short: { 
+    label: "Duração breve", 
+    detail: "de 0 a 3 minutos", 
+    note: "Sem dados em baixa tensão", 
+    interpolator: d3.interpolateRgbBasis(["#EBF8F6", "#D7F0ED", "#AFE1DB", "#87D2C9", "#5EC2B7"]), 
+    domain: [0, 3] },
+  long: { 
+    label: "Duração longa", 
+    detail: "mais de 3 minutos", 
+    interpolator: d3.interpolateRgbBasis(["#EAC0C0", "#E5B0B0", "#D58080", "#CB6060", "#C04040"]), 
+    domain: [3, 648] },
+};
+
+const SCALE_STEPS = 10;
 // Part of the d3 color scale in use (0 = white, 1 = darkest)
-const LIGHTEST = 0
-const DARKEST = 1
+const LIGHTEST = 0;
+const DARKEST = 1;
 
 // Returns the initially chosen duration
 export function initDurationSelector(list, { onChange }) {
